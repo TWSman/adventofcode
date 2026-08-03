@@ -249,6 +249,15 @@ impl Vec2D {
         Self {x,y}
     }
 
+    pub fn from_string(ln: &str) -> Self {
+        // Convert string with form x,y to Vec2D
+        let (x,y) = ln.split_once(',').unwrap();
+        Self {
+            x: x.trim().parse::<i64>().unwrap(),
+            y: y.trim().parse::<i64>().unwrap(),
+        }
+    }
+
     pub fn manhattan(&self, other: &Self) -> i64 {
         (self.x - other.x).abs() + (self.y - other.y).abs()
     }
@@ -348,6 +357,16 @@ impl Vec3D {
         Self {x,y,z}
     }
 
+    pub fn from_string(ln: &str) -> Self {
+        // Convert string with form x,y,z to Vec2D
+        let vec = ln.split(',').collect::<Vec<_>>();
+        Self {
+            x: vec[0].trim().parse::<i64>().unwrap(),
+            y: vec[1].trim().parse::<i64>().unwrap(),
+            z: vec[2].trim().parse::<i64>().unwrap(),
+        }
+    }
+
     pub fn manhattan(&self, other: &Self) -> i64 {
         (self.x - other.x).abs() + (self.y - other.y).abs() + (self.z - other.z).abs()
     }
@@ -411,6 +430,17 @@ impl Vec4D {
         Self {x,y,z,t}
     }
 
+    pub fn from_string(ln: &str) -> Self {
+        // Convert string with form x,y,z to Vec2D
+        let vec = ln.split(',').collect::<Vec<_>>();
+        Self {
+            x: vec[0].trim().parse::<i64>().unwrap(),
+            y: vec[1].trim().parse::<i64>().unwrap(),
+            z: vec[2].trim().parse::<i64>().unwrap(),
+            t: vec[3].trim().parse::<i64>().unwrap(),
+        }
+    }
+
     pub fn manhattan(&self, other: &Self) -> i64 {
         (self.x - other.x).abs() + (self.y - other.y).abs() + (self.z - other.z).abs() + (self.t - other.t).abs()
     }
@@ -467,6 +497,27 @@ mod tests {
         assert_eq!(Dir::E.opposite(), Dir::W);
         assert_eq!(Dir::N.opposite(), Dir::S);
         assert_eq!(Dir::S.opposite(), Dir::N);
+    }
+
+    #[test]
+    fn test_from_string() {
+        let a = "-1,2";
+        let vec = Vec2D::from_string(a);
+        assert_eq!(vec.x, -1);
+        assert_eq!(vec.y, 2);
+
+        let a = "1,2,-3";
+        let vec = Vec3D::from_string(a);
+        assert_eq!(vec.x, 1);
+        assert_eq!(vec.y, 2);
+        assert_eq!(vec.z, -3);
+
+        let a = "1,2,-3,4";
+        let vec = Vec4D::from_string(a);
+        assert_eq!(vec.x, 1);
+        assert_eq!(vec.y, 2);
+        assert_eq!(vec.z, -3);
+        assert_eq!(vec.t, 4);
     }
 
     #[test]
