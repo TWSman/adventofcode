@@ -1,11 +1,11 @@
 #[macro_use]
 extern crate num_derive;
 
-use num_traits::FromPrimitive;
-use strum_macros::EnumIter; // 0.17.1
-use std::fmt::Display;
 use core::fmt;
-use std::ops::{Mul, Add, Sub};
+use num_traits::FromPrimitive;
+use std::fmt::Display;
+use std::ops::{Add, Mul, Sub};
+use strum_macros::EnumIter; // 0.17.1
 //
 #[derive(Debug, Clone, Copy, Eq, PartialEq, EnumIter, FromPrimitive, Hash)]
 pub enum Dir {
@@ -46,6 +46,21 @@ pub enum Dir3D {
 }
 
 impl AllDir {
+    pub fn iterator() -> impl Iterator<Item = AllDir> {
+        [
+            AllDir::N,
+            AllDir::NE,
+            AllDir::E,
+            AllDir::SE,
+            AllDir::S,
+            AllDir::SW,
+            AllDir::W,
+            AllDir::NW,
+        ]
+        .iter()
+        .copied()
+    }
+
     pub const fn get_dir(self) -> (i64, i64) {
         match self {
             Self::NW => (-1, -1),
@@ -76,15 +91,14 @@ impl AllDir {
             Self::N => Vec2D { x: 0, y: 1 },
             Self::NE => Vec2D { x: 1, y: 1 },
             Self::E => Vec2D { x: 1, y: 0 },
-            Self::SE => Vec2D { x: 1, y: -1},
-            Self::S => Vec2D { x: 0, y: -1},
-            Self::SW => Vec2D { x: -1, y: -1},
-            Self::W => Vec2D { x: -1, y: 0},
-            Self::NW => Vec2D { x: -1, y: 1},
+            Self::SE => Vec2D { x: 1, y: -1 },
+            Self::S => Vec2D { x: 0, y: -1 },
+            Self::SW => Vec2D { x: -1, y: -1 },
+            Self::W => Vec2D { x: -1, y: 0 },
+            Self::NW => Vec2D { x: -1, y: 1 },
         }
     }
 }
-
 
 impl Diag {
     pub const fn get_dir(self) -> (i64, i64) {
@@ -107,8 +121,7 @@ impl Diag {
     }
 }
 
-
-impl Display for Dir{
+impl Display for Dir {
     fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
         match self {
             Dir::N => write!(f, "^"),
@@ -119,8 +132,7 @@ impl Display for Dir{
     }
 }
 
-
-impl Dir3D{
+impl Dir3D {
     pub fn new(c: char) -> Self {
         match c {
             '^' => Self::N,
@@ -149,10 +161,10 @@ impl Dir3D{
         match self {
             Self::N => Vec3D { x: 0, y: 1, z: 0 },
             Self::E => Vec3D { x: 1, y: 0, z: 0 },
-            Self::S => Vec3D { x: 0, y: -1, z: 0},
-            Self::W => Vec3D { x: -1, y: 0, z: 0},
-            Self::U => Vec3D { x: 0, y: 0, z: 1},
-            Self::D => Vec3D { x: 0, y: 0, z: -1},
+            Self::S => Vec3D { x: 0, y: -1, z: 0 },
+            Self::W => Vec3D { x: -1, y: 0, z: 0 },
+            Self::U => Vec3D { x: 0, y: 0, z: 1 },
+            Self::D => Vec3D { x: 0, y: 0, z: -1 },
         }
     }
 
@@ -179,7 +191,7 @@ impl Dir3D{
     }
 }
 
-impl Dir{
+impl Dir {
     pub fn new(c: char) -> Self {
         match c {
             '^' => Dir::N,
@@ -212,8 +224,8 @@ impl Dir{
         match self {
             Self::N => Vec2D { x: 0, y: 1 },
             Self::E => Vec2D { x: 1, y: 0 },
-            Self::S => Vec2D { x: 0, y: -1},
-            Self::W => Vec2D { x: -1, y: 0},
+            Self::S => Vec2D { x: 0, y: -1 },
+            Self::W => Vec2D { x: -1, y: 0 },
         }
     }
 
@@ -236,6 +248,10 @@ impl Dir{
     pub fn ccw(self) -> Self {
         FromPrimitive::from_u8((self as u8 + 3) % 4).unwrap()
     }
+
+    pub fn iterator() -> impl Iterator<Item = Dir> {
+        [Dir::N, Dir::E, Dir::S, Dir::W].iter().copied()
+    }
 }
 
 #[derive(Debug, Copy, Clone, Eq, PartialEq, Hash)]
@@ -246,12 +262,12 @@ pub struct Vec2D {
 
 impl Vec2D {
     pub fn new(x: i64, y: i64) -> Self {
-        Self {x,y}
+        Self { x, y }
     }
 
     pub fn from_string(ln: &str) -> Self {
         // Convert string with form x,y to Vec2D
-        let (x,y) = ln.split_once(',').unwrap();
+        let (x, y) = ln.split_once(',').unwrap();
         Self {
             x: x.trim().parse::<i64>().unwrap(),
             y: y.trim().parse::<i64>().unwrap(),
@@ -277,7 +293,6 @@ impl Mul<i64> for Vec2D {
     }
 }
 
-
 impl Add for Vec2D {
     type Output = Vec2D;
 
@@ -287,10 +302,9 @@ impl Add for Vec2D {
             y: self.y + rhs.y,
         }
     }
-
 }
 
-impl Add<(i64,i64)> for Vec2D {
+impl Add<(i64, i64)> for Vec2D {
     type Output = Vec2D;
 
     fn add(self, rhs: (i64, i64)) -> Vec2D {
@@ -334,7 +348,10 @@ impl PartialOrd for Vec3D {
 
 impl Ord for Vec3D {
     fn cmp(&self, other: &Self) -> std::cmp::Ordering {
-        self.x.cmp(&other.x).then(self.y.cmp(&other.y)).then(self.z.cmp(&other.z))
+        self.x
+            .cmp(&other.x)
+            .then(self.y.cmp(&other.y))
+            .then(self.z.cmp(&other.z))
     }
 }
 
@@ -343,7 +360,6 @@ impl fmt::Display for Vec2D {
         write!(f, "({}, {})", self.x, self.y)
     }
 }
-
 
 #[derive(Debug, Copy, Clone, Eq, PartialEq, Hash)]
 pub struct Vec3D {
@@ -354,7 +370,7 @@ pub struct Vec3D {
 
 impl Vec3D {
     pub fn new(x: i64, y: i64, z: i64) -> Self {
-        Self {x,y,z}
+        Self { x, y, z }
     }
 
     pub fn from_string(ln: &str) -> Self {
@@ -387,7 +403,6 @@ impl Mul<i64> for Vec3D {
         }
     }
 }
-
 
 impl Add for Vec3D {
     type Output = Vec3D;
@@ -427,7 +442,7 @@ pub struct Vec4D {
 
 impl Vec4D {
     pub fn new(x: i64, y: i64, z: i64, t: i64) -> Self {
-        Self {x,y,z,t}
+        Self { x, y, z, t }
     }
 
     pub fn from_string(ln: &str) -> Self {
@@ -442,7 +457,10 @@ impl Vec4D {
     }
 
     pub fn manhattan(&self, other: &Self) -> i64 {
-        (self.x - other.x).abs() + (self.y - other.y).abs() + (self.z - other.z).abs() + (self.t - other.t).abs()
+        (self.x - other.x).abs()
+            + (self.y - other.y).abs()
+            + (self.z - other.z).abs()
+            + (self.t - other.t).abs()
     }
 
     pub fn dot(&self, other: &Self) -> i64 {
@@ -471,11 +489,13 @@ impl PartialOrd for Vec4D {
 
 impl Ord for Vec4D {
     fn cmp(&self, other: &Self) -> std::cmp::Ordering {
-        self.x.cmp(&other.x).then(self.y.cmp(&other.y)).then(self.z.cmp(&other.z)).then(self.t.cmp(&other.t))
+        self.x
+            .cmp(&other.x)
+            .then(self.y.cmp(&other.y))
+            .then(self.z.cmp(&other.z))
+            .then(self.t.cmp(&other.t))
     }
 }
-
-
 
 #[cfg(test)]
 mod tests {
@@ -522,37 +542,52 @@ mod tests {
 
     #[test]
     fn vec2d() {
-        let a = Vec2D{x: 10, y: 10};
-        let b = Vec2D{x: 20, y: 20};
-        assert_eq!(a.manhattan(&b),20);
+        let a = Vec2D { x: 10, y: 10 };
+        let b = Vec2D { x: 20, y: 20 };
+        assert_eq!(a.manhattan(&b), 20);
         assert_eq!(a.manhattan(&a), 0);
-        assert_eq!(b.manhattan(&a),20);
+        assert_eq!(b.manhattan(&a), 20);
 
-        assert_eq!(a.distance_to_y(20),10);
-        assert_eq!(a.distance_to_y(0),10);
-        assert_eq!(a.distance_to_y(10),0);
+        assert_eq!(a.distance_to_y(20), 10);
+        assert_eq!(a.distance_to_y(0), 10);
+        assert_eq!(a.distance_to_y(10), 0);
 
-        let a = Vec2D{x: -10, y: -10};
-        let b = Vec2D{x: -20, y: -20};
-        assert_eq!(a.manhattan(&b),20);
+        let a = Vec2D { x: -10, y: -10 };
+        let b = Vec2D { x: -20, y: -20 };
+        assert_eq!(a.manhattan(&b), 20);
         assert_eq!(a.manhattan(&a), 0);
-        assert_eq!(b.manhattan(&a),20);
+        assert_eq!(b.manhattan(&a), 20);
 
-        assert_eq!(a +b , Vec2D{x: -30, y: -30});
-        assert_eq!(a - b , Vec2D{x: 10, y: 10});
-        assert_eq!(a * 2 , Vec2D{x: -20, y: -20});
+        assert_eq!(a + b, Vec2D { x: -30, y: -30 });
+        assert_eq!(a - b, Vec2D { x: 10, y: 10 });
+        assert_eq!(a * 2, Vec2D { x: -20, y: -20 });
     }
 
     #[test]
     fn vec4d() {
-        let a = Vec4D{x: 10, y: 10, z:10, t: 10};
-        let b = Vec4D{x: 20, y: 20, z:20, t: 20};
-        let c = Vec4D{x: 10, y: 10, z:10, t: 20};
-        assert_eq!(a.manhattan(&b),40);
+        let a = Vec4D {
+            x: 10,
+            y: 10,
+            z: 10,
+            t: 10,
+        };
+        let b = Vec4D {
+            x: 20,
+            y: 20,
+            z: 20,
+            t: 20,
+        };
+        let c = Vec4D {
+            x: 10,
+            y: 10,
+            z: 10,
+            t: 20,
+        };
+        assert_eq!(a.manhattan(&b), 40);
         assert_eq!(a.manhattan(&a), 0);
-        assert_eq!(b.manhattan(&a),40);
+        assert_eq!(b.manhattan(&a), 40);
 
-        assert_eq!(a.manhattan(&c),10);
+        assert_eq!(a.manhattan(&c), 10);
 
         assert_eq!(a.dot(&b), 800);
     }
