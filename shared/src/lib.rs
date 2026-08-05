@@ -267,10 +267,10 @@ impl Vec2D {
 
     pub fn from_string(ln: &str) -> Self {
         // Convert string with form x,y to Vec2D
-        let (x, y) = ln.split_once(',').unwrap();
+        let (x, y) = ln.split_once(',').expect(&format!("Line '{}' is not valid", &ln));
         Self {
-            x: x.trim().parse::<i64>().unwrap(),
-            y: y.trim().parse::<i64>().unwrap(),
+            x: x.trim().parse::<i64>().expect("{x} is not valid x coordinate"),
+            y: y.trim().parse::<i64>().expect("{y} is not valid y coordinate"),
         }
     }
 
@@ -376,6 +376,7 @@ impl Vec3D {
     pub fn from_string(ln: &str) -> Self {
         // Convert string with form x,y,z to Vec2D
         let vec = ln.split(',').collect::<Vec<_>>();
+        assert_eq!(vec.len(), 3);
         Self {
             x: vec[0].trim().parse::<i64>().unwrap(),
             y: vec[1].trim().parse::<i64>().unwrap(),
