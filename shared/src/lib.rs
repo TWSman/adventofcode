@@ -392,6 +392,41 @@ impl Vec3D {
         // Dot product of two vectors
         self.x * other.x + self.y * other.y + self.z * other.z
     }
+
+    pub fn rotate(&self, axis: Dir3D) -> Vec3D {
+        match axis {
+            Dir3D::N => Vec3D { // Positive y
+                x: self.z,
+                y: self.y,
+                z: -self.x,
+            },
+            Dir3D::S => Vec3D { // negative y
+                x: -self.z,
+                y: self.y,
+                z: self.x,
+            },
+            Dir3D::E => Vec3D { // Positive x
+                x: self.x,
+                y: -self.z,
+                z: self.y,
+            },
+            Dir3D::W => Vec3D { // Negative x
+                x: self.x,
+                y: self.z,
+                z: -self.y,
+            },
+            Dir3D::U => Vec3D { // Positive z
+                x: -self.y,
+                y: self.x,
+                z: self.z,
+            },
+            Dir3D::D => Vec3D { // negative z
+                x: self.y,
+                y: -self.x,
+                z: self.z,
+            },
+        }
+    }
 }
 
 impl Mul<i64> for Vec3D {
