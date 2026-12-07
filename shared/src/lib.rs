@@ -4,7 +4,7 @@ extern crate num_derive;
 use core::fmt;
 use num_traits::FromPrimitive;
 use std::fmt::Display;
-use std::ops::{Add, Mul, Sub};
+use std::ops::{Add, Mul, Sub, Div};
 use strum_macros::EnumIter; // 0.17.1
 //
 #[derive(Debug, Clone, Copy, Eq, PartialEq, EnumIter, FromPrimitive, Hash)]
@@ -289,6 +289,16 @@ impl Mul<i64> for Vec2D {
         Vec2D {
             x: self.x * rhs,
             y: self.y * rhs,
+        }
+    }
+}
+
+impl Div<i64> for Vec2D {
+    type Output = Vec2D;
+    fn div(self, rhs: i64) -> Self::Output {
+        Vec2D {
+            x: self.x / rhs,
+            y: self.y / rhs,
         }
     }
 }
