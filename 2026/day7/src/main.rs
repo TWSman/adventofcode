@@ -54,15 +54,17 @@ fn read_contents(cont: &str) -> ((i64, i64), (i64, i64)) {
     );
 
     let mut extended = Vec::new();
-    for (ln, c) in &new_connections {
-        if let Conn::Between(a, b) = c {
-            extended.push((a.clone(), Conn::Extended(ln.clone(), b.clone())));
-            extended.push((b.clone(), Conn::Extended(ln.clone(), a.clone())));
+    if true {
+        for (ln, c) in &new_connections {
+            if let Conn::Between(a, b) = c {
+                extended.push((a.clone(), Conn::Extended(ln.clone(), b.clone())));
+                extended.push((b.clone(), Conn::Extended(ln.clone(), a.clone())));
+            }
         }
+        println!("{} extended connections", &extended.len());
+        new_connections.extend(extended);
     }
 
-    println!("{} extended connections", &extended.len());
-    new_connections.extend(extended);
 
     //new_connections.retain(|(name, c)| c.is_ordered(name));
     //println!("After filtering filtering: {} connections", new_connections.len());
@@ -321,6 +323,42 @@ impl Solver {
         }
     }
 
+    fn print_connections(&self) {
+        for (name, conns) in self.conns.iter() {
+            for c in conns {
+                match c {
+                    Conn::Diff(v,s) => {
+                        match self.grid.get(s) {
+                            Some(v) => {println!("{name} -> {s} ({v:?})");}
+                            None => {println!("{name} -> {s}");}
+                        }
+                    }
+                    Conn::Coord(_) => {},
+                    Conn::Between(a,b) => {
+                        match self.grid.get(a) {
+                            Some(v) => {println!("{name} -> {a} ({v:?})");}
+                            None => {println!("{name} -> {a}");}
+                        }
+                        match self.grid.get(b) {
+                            Some(v) => {println!("{name} -> {b} ({v:?})");}
+                            None => {println!("{name} -> {b}");}
+                        }
+                    },
+                    Conn::Extended(a,b) => {
+                        match self.grid.get(a) {
+                            Some(v) => {println!("{name} -> {a} ({v:?})");}
+                            None => {println!("{name} -> {a}");}
+                        }
+                        match self.grid.get(b) {
+                            Some(v) => {println!("{name} -> {b} ({v:?})");}
+                            None => {println!("{name} -> {b}");}
+                        }
+                    }
+                }
+            }
+        }
+    }
+
     fn fill_grid(&mut self) {
         println!("Fill Grid");
         let mut j = 0;
@@ -335,7 +373,7 @@ impl Solver {
                 if self.grid.contains_key(name) {
                     continue;
                 }
-                let db = final_round
+                let db = false && final_round
                     && (name == "DPKR"
                         || name == "X"
                         || name == "QM"
@@ -406,35 +444,87 @@ impl Solver {
         }
     }
 
-    fn get_coord(&mut self, ln: &str) -> Option<Vec2D> {
-        //println!("Get {ln}");
+    fn get_coord(&mut self, ln: &str, path: Vec<String>) -> Option<Vec2D> {
+        if ln == "DPKR" { // This seems to be a dead end
+            return None;
+        }
         if let Some(v) = self.grid.get(ln) {
+            //println!("Already in grid");
             return Some(*v);
         }
-        for c in self.conns.get(ln).unwrap_or(&Vec::new()) {
-            let out = match c.clone() {
-                Conn::Coord(_) => {
-                    todo!()
-                }
-                Conn::Diff(v, s) => self.get_coord(&s).unwrap() + v,
-                Conn::Between(a, b) => {
-                    (self.get_coord(&a).unwrap() + self.get_coord(&b).unwrap()) / 2
-                }
-                Conn::Extended(a, b) => {
-                    self.get_coord(&a).unwrap() * 2 - self.get_coord(&b).unwrap()
-                }
-            };
-            self.grid.insert(ln.to_string(), out);
-            //println!("Get {ln}: Got {out:?}");
-            return Some(out);
+        if path.contains(&ln.to_string()) {
+            if path.len() > 90 && path[..75].contains(&ln.to_string()) {
+                let prev_step = path.last().unwrap();
+                dbg!(&prev_step);
+                dbg!(&self.conns.get(prev_step));
+
+                println!("Loop detected with {ln}");
+                dbg!(&path);
+                panic!();
+            }
+            return None;
         }
+        //println!("Get {ln}");
+        //dbg!(&path);
+        let mut new_path = path.clone();
+        new_path.push(ln.to_string());
+
+        if let Some(conns) = self.conns.get(ln) {
+            for c in conns.clone() {
+                let out = match c {
+                    Conn::Coord(_) => {
+                        todo!()
+                    }
+                    Conn::Diff(v, s) => {
+                        let cand = self.get_coord(&s, new_path.clone());
+                        if let Some(vv) = cand {
+                            vv + v
+                        } else {
+                            continue;
+                        }
+                    }
+                    Conn::Between(a, b) => {
+
+                        let cand_a = self.get_coord(&a, new_path.clone());
+                        let cand_b = self.get_coord(&b, new_path.clone());
+                        if let Some(vv) = cand_a {
+                            if let Some(vv2) = cand_b {
+                                (vv + vv2) / 2
+                            } else {
+                                continue;
+                            }
+                        } else {
+                            continue;
+                        }
+                    }
+                    Conn::Extended(a, b) => {
+                        let cand_a = self.get_coord(&a, new_path.clone());
+                        let cand_b = self.get_coord(&b, new_path.clone());
+
+                        if let Some(vv_a) = cand_a {
+                            if let Some(vv_b) = cand_b {
+                                vv_a * 2 - vv_b
+                            } else {
+                                continue;
+                            }
+                        } else {
+                            continue;
+                        }
+                    }
+                };
+                self.grid.insert(ln.to_string(), out);
+                println!("Get {ln}: Got {out:?}");
+                return Some(out);
+            }
+        }
+
         //println!("No connections found for {ln}");
         None
     }
 }
 
 fn get_part1(grid: &mut Solver) -> (i64, i64) {
-    let v = grid.get_coord("SHOVEL").unwrap();
+    let v = grid.get_coord("SHOVEL", Vec::new()).unwrap();
     (v.x, v.y)
 }
 
@@ -446,10 +536,12 @@ fn search_path(grid: &Solver) {
 
     loop {
         if path.is_empty() {
+            println!("Empty");
             break;
         }
         let (p, v) = path.pop().unwrap();
-        if grid.grid.contains_key(&p) {
+        if let Some(v) = grid.grid.get(&p) {
+            println!("{p} is at {v:?}");
             continue;
         }
         let mut new_v = v.clone();
@@ -463,19 +555,19 @@ fn search_path(grid: &Solver) {
                     if let Some(v) = grid.grid.get(s) {
                         println!("    {s} is at {v}");
                     }
-                    if !new_v.contains(s) && !seen.contains(s) {
+                    if !seen.contains(s) {
                         path.push((s.clone(), new_v.clone()));
                         found = true;
                     }
                 }
                 Conn::Between(a, b) => {
                     println!("{p} is between {a} and {b}");
-                    if !new_v.contains(a) && !seen.contains(a) {
+                    if !seen.contains(a) {
                         path.push((a.clone(), new_v.clone()));
                         found = true;
                     }
 
-                    if !new_v.contains(b) && !seen.contains(b) {
+                    if !seen.contains(b) {
                         path.push((b.clone(), new_v.clone()));
                         found = true;
                     }
@@ -489,11 +581,11 @@ fn search_path(grid: &Solver) {
 
                 Conn::Extended(a, b) => {
                     println!("{p} extends from {a} to {b} ({a} is between {p} and {b})");
-                    if !new_v.contains(a) && !seen.contains(a) {
+                    if !seen.contains(a) {
                         path.push((a.clone(), new_v.clone()));
                         found = true;
                     }
-                    if !new_v.contains(b) && !seen.contains(b) {
+                    if !seen.contains(b) {
                         path.push((b.clone(), new_v.clone()));
                         found = true;
                     }
@@ -509,16 +601,36 @@ fn search_path(grid: &Solver) {
         }
         if !found {
             println!("Path ended:\n{new_v:?}");
-            break;
+            //break;
         }
     }
+    dbg!(&seen);
+    dbg!(seen.len());
 }
 
 fn get_part2(grid: &mut Solver) -> (i64, i64) {
     grid.fill_grid();
-    dbg!(&grid.conns.get("X"));
+    grid.print_connections();
+    search_path(grid);
 
-    grid.get_coord("X").map_or((0,0), |v| (v.x, v.y))
+    panic!();
+    //return (0,0);
+    dbg!(&grid.conns.get("X")); // Between SC and FHSPD
+    dbg!(&grid.conns.get("DPKR")); // Dead end because of QM
+    dbg!(&grid.conns.get("QM"));
+
+    dbg!(&grid.conns.get("SC")); // V from QH
+    dbg!(&grid.conns.get("QH")); // Between MQPNGP and JRTWNF
+    dbg!(&grid.conns.get("MQPNGP")); // Between TTH and JSGFS
+    dbg!(&grid.conns.get("JRTWNF")); // Extends from QH to MQPNGP, or from MF to NMW, or from RMKJW
+    // to WDFSDV
+
+    // dbg!(&grid.conns.get("FHSPD"));
+
+    //dbg!(&grid.conns.get("QM"));
+    //dbg!(&grid.conns.get("CP"));
+
+    grid.get_coord("X", Vec::new()).map_or((0,0), |v| (v.x, v.y))
 }
 
 #[cfg(test)]
@@ -537,14 +649,14 @@ F is at 9960,13817
 D is between E and B";
         let connections = a.lines().map(Conn::new).collect::<Vec<(String, Conn)>>();
         println!("{} connection", connections.len());
-        let mut grid = Grid::new(&connections);
+        let mut grid = Solver::new(&connections);
 
-        assert_eq!(grid.get_coord("A"), Some(Vec2D { x: 10606, y: 13707 }));
-        assert_eq!(grid.get_coord("B"), Some(Vec2D { x: 10623, y: 13546 }));
-        assert_eq!(grid.get_coord("C"), Some(Vec2D { x: 10410, y: 13777 }));
-        assert_eq!(grid.get_coord("E"), Some(Vec2D { x: 10379, y: 13888 }));
-        assert_eq!(grid.get_coord("D"), Some(Vec2D { x: 10501, y: 13717 }));
-        assert_eq!(grid.get_coord("F"), Some(Vec2D { x: 9960, y: 13817 }));
+        assert_eq!(grid.get_coord("A", Vec::new()), Some(Vec2D { x: 10606, y: 13707 }));
+        assert_eq!(grid.get_coord("B", Vec::new()), Some(Vec2D { x: 10623, y: 13546 }));
+        assert_eq!(grid.get_coord("C", Vec::new()), Some(Vec2D { x: 10410, y: 13777 }));
+        assert_eq!(grid.get_coord("E", Vec::new()), Some(Vec2D { x: 10379, y: 13888 }));
+        assert_eq!(grid.get_coord("D", Vec::new()), Some(Vec2D { x: 10501, y: 13717 }));
+        assert_eq!(grid.get_coord("F", Vec::new()), Some(Vec2D { x: 9960, y: 13817 }));
 
         assert_eq!(read_contents(&a).0, (10185, 13797));
     }
