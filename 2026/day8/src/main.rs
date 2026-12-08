@@ -45,27 +45,30 @@ impl Password {
     // b = 1
     // c = -2 *(I-l)
     fn get_index(&self, i: usize) -> char {
-        if i < self.l {
-            return self.seed[i];
+        if i <= self.l {
+            return self.seed[i - 1];
         }
         let step = ((1 + 8 * (i - 1 - self.l)).isqrt() - 1) / 2 + 1;
         println!("Index {i} was added in step {step}");
         let length = self.l + (step * (step + 1)) / 2;
         println!(
             "Indices {} - {} were added in step {} from indices {} - {}",
-            length - step,
+            length - step + 1,
             length,
             step,
             step,
             step + step - 1,
         );
+        // The is reverted when copying
         let start_ind = length - step;
-        let end_ind = length;
-
-        let start_orig = step;
-        let end_orig = step + step - 1;
         let this_ind = i - start_ind;
-        self.get_index(end_orig - this_ind)
+
+        // Thus if we want to find the character thas was x steps after index 'start_ind'
+        // We need to go x steps back from index 'end_orig'
+        let end_orig = step + step - 1;
+
+        println!("Index {i} came from index {}", end_orig - this_ind + 1);
+        self.get_index(end_orig - this_ind + 1)
     }
 }
 
@@ -88,10 +91,6 @@ fn read_contents(cont: &str) -> (String, String) {
             _ => panic!("Unknown string {a}"),
         }
     }
-    dbg!(&seed);
-    dbg!(start);
-    dbg!(length);
-
     let part1 = get_part1(&seed, start, length);
     let part2 = get_part2(&seed, start, length);
     (part1, part2)
@@ -103,11 +102,12 @@ fn find_password_smart(seed: &str, start: usize, length: usize) -> String {
     for i in start..start + length {
         out.push(password.get_index(i));
     }
-    dbg!(&password);
     out
 }
 
+#[allow(dead_code)]
 fn find_password_brute(seed: &str, start: usize, length: usize) -> String {
+    // Brute force method to generate the full password
     let mut password = seed.to_string();
     let mut step = 1;
     loop {
@@ -136,12 +136,11 @@ fn find_password_brute(seed: &str, start: usize, length: usize) -> String {
 }
 
 fn get_part1(seed: &str, start: usize, length: usize) -> String {
-    let _ = find_password_smart(seed, start, length);
-    find_password_brute(seed, start, length)
+    find_password_smart(seed, start, length)
 }
 
 fn get_part2(seed: &str, start: usize, length: usize) -> String {
-    find_password_smart(seed, start, length)
+    find_password_smart(seed, start + 100_000_000_000_000, length)
 }
 
 #[cfg(test)]
@@ -161,6 +160,6 @@ Password length: 8";
         let a = "Seed: abcde
 Password start: 60
 Password length: 8";
-        assert_eq!(read_contents(&a).0, "edebcaac");
+        assert_eq!(read_contents(&a).1, "edebcaac");
     }
 }
