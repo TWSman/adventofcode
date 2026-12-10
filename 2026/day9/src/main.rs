@@ -6,6 +6,8 @@ use std::collections::BTreeSet;
 use std::fs;
 use std::time::Instant;
 use strum::IntoEnumIterator;
+use priority_queue::PriorityQueue;
+use std::cmp::Reverse;
 
 #[derive(Parser, Debug)]
 #[command(author, version, about, long_about = None)]
@@ -32,16 +34,14 @@ fn read_contents(cont: &str) -> (i64, i64) {
     grid.print_grid(None);
     grid.fill_forced();
     let part1 = grid.get_score();
-    //grid.fill_complete();
+    grid.fill_complete();
     grid.print_grid(None);
     grid.path_search();
     let part2 = grid.get_score();
-    //grid.print_grid(None);
-    //8507349668 is too low
     (part1, part2)
 }
 
-#[derive(Debug, Clone, Copy, Eq, PartialEq, Ord, PartialOrd)]
+#[derive(Debug, Clone, Copy, Eq, PartialEq, Ord, PartialOrd, Hash)]
 enum Object {
     Obstruction,
     Empty,
@@ -168,6 +168,9 @@ impl Grid {
                     Some(Object::Obstruction) => {
                         print!("{}", '#'.to_string().red().on_red());
                     }
+                    Some(Object::Empty) if Some(v) == hl => {
+                        print!("{}", '.'.to_string().red().on_green());
+                    }
                     Some(Object::Empty) => {
                         print!("{}", '.'.to_string().red().on_black());
                     }
@@ -268,6 +271,7 @@ impl Grid {
         //self.print_grid(None);
     }
 
+    #[allow(dead_code)]
     fn fill_complete_alt(&mut self) {
         let mut options = self.find_options();
         loop {
@@ -299,7 +303,7 @@ impl Grid {
                 }
                 if opts.len() == 1 {
                     //println!("Only one option left for {v}: {:?}", opts.first().unwrap());
-                    changed = Some((v.clone(), *opts.first().unwrap()));
+                    changed = Some((*v, *opts.first().unwrap()));
                     break;
                 }
             }
@@ -391,30 +395,38 @@ impl Grid {
 
     fn path_search(&mut self) {
         // Path search method for 
-        let c = self.grid.iter().filter(|(v, o)| **o != Object::Obstruction).count();
+        let c = self.grid.iter().filter(|(_v, o)| **o != Object::Obstruction).count();
         let options = self.find_options();
-        println!("{c} non obstructed positions");
-        let mut paths = Vec::new();
+        println!("Path search: {c} non obstructed positions");
+        let mut queue = PriorityQueue::new();
         let loc = State::new();
-        paths.push((loc, Vec::new()));
+        queue.push((loc, Object::CornerSe, BTreeMap::new()), Reverse(0));
+        let mut best = 0;
         loop {
-            if paths.is_empty() {
+            if queue.is_empty() {
+                println!("Empty queue");
                 return;
             }
-            let (loc, mut history) = paths.pop().unwrap();
-            dbg!(&loc);
-
-            if history.contains(&loc.loc) {
-                println!("Found loop");
+            let ((loc, prev_obj, mut history), _prio) = queue.pop().unwrap();
+            if history.contains_key(&loc.loc) {
+                if history.len() > best {
+                    best = history.len();
+                    println!("Found loop: {} / {}", history.len(), c);
+                }
                 if history.len() == c {
-                    break;
+                    println!("Complete loop");
+                    for (v, obj) in history.iter() {
+                        self.grid.insert(*v, *obj);
+                    }
+                    return;
                 }
                 continue;
             }
-            history.push(loc.loc);
+            history.insert(loc.loc, prev_obj);
             let mut new_loc = loc.clone();
             new_loc.loc = loc.loc + loc.dir.get_dir_true_vec();
-            let new_dir = match (loc.dir, self.grid.get(&new_loc.loc)) {
+            let opt = self.grid.get(&new_loc.loc);
+            let new_dir = match (loc.dir, opt) {
                 (_, Some(Object::Vertical)) | (_, Some(Object::Horizontal)) => {Some(loc.dir)}
                 (Dir::N, Some(Object::CornerSw)) => {
                     Some(Dir::W)
@@ -422,7 +434,6 @@ impl Grid {
                 (Dir::N, Some(Object::CornerSe)) => {
                     Some(Dir::E)
                 }
-
                 (Dir::S, Some(Object::CornerNw)) => {
                     Some(Dir::W)
                 }
@@ -443,27 +454,61 @@ impl Grid {
                 (Dir::E, Some(Object::CornerSw)) => {
                     Some(Dir::S)
                 }
-                (x, y) => {
-                    println!("{x:?}, {y:?} for {new_loc:?}");
+                (_x, _y) => {
+                    //println!("{x:?}, {y:?} for {new_loc:?}");
                     None
                 }
             };
             if let Some(d) = new_dir {
                 new_loc.dir = d;
-                paths.push((new_loc, history));
+                queue.push((new_loc, *opt.unwrap(), history.clone()), Reverse(history.len()));
                 continue;
             }
-            dbg!(&new_dir);
             for opt in options.get(&new_loc.loc).unwrap() {
-                dbg!(&opt);
+                let new_dir = match (loc.dir, opt) {
+                    (Dir::N, Object::Vertical) => {loc.dir},
+                    (Dir::S, Object::Vertical) => {loc.dir},
+                    (Dir::E, Object::Horizontal) => {loc.dir},
+                    (Dir::W, Object::Horizontal) => {loc.dir},
+                    (Dir::N, Object::CornerSw) => {
+                        Dir::W
+                    }
+                    (Dir::N, Object::CornerSe) => {
+                        Dir::E
+                    }
+                    (Dir::S, Object::CornerNw) => {
+                        Dir::W
+                    }
+                    (Dir::S, Object::CornerNe) => {
+                        Dir::E
+                    }
+
+                    (Dir::W, Object::CornerNe) => {
+                        Dir::N
+                    }
+                    (Dir::W, Object::CornerSe) => {
+                        Dir::S
+                    }
+
+                    (Dir::E, Object::CornerNw) => {
+                        Dir::N
+                    }
+                    (Dir::E, Object::CornerSw) => {
+                        Dir::S
+                    }
+                    (_x, _y) => {
+                        //println!("{x:?}, {y:?} for {new_loc:?}");
+                        continue;
+                    }
+                };
+                new_loc.dir = new_dir;
+                queue.push((new_loc.clone(), *opt, history.clone()), Reverse(history.len()));
             }
         }
     }
 
     fn fill_complete(&mut self) {
         // Look through options for each location. 
-        let c = self.grid.iter().filter(|(v, o)| **o == Object::Empty).count();
-        //println!("{c} empty positions");
         loop {
             let mut changes = 0;
             let mut options = self.find_options();
@@ -494,7 +539,7 @@ impl Grid {
                     println!("Only one option left for {v}: {:?}", opts.first().unwrap());
                     self.grid.insert(*v, *opts.first().unwrap());
                     self.fill_forced();
-                    let c = self.grid.iter().filter(|(v, o)| **o == Object::Empty).count();
+                    let c = self.grid.iter().filter(|(_v, o)| **o == Object::Empty).count();
                     println!("   {c} empty positions left");
                     //self.print_grid(Some(*v));
                     changes += 1;
@@ -764,7 +809,7 @@ fn filter_options(
     output
 }
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, Eq, PartialEq, Hash)]
 struct State {
     loc: Vec2D,
     dir: Dir,
