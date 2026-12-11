@@ -1,5 +1,4 @@
 use clap::Parser;
-use std::collections::BTreeSet;
 use std::fs;
 use std::time::Instant;
 
@@ -21,11 +20,6 @@ fn main() {
     println!("Part 2 answer is {}", res.1);
     let elapsed = start.elapsed();
     println!("Execution lasted {elapsed:.2?}");
-    // 23209102354780 is too low
-    // 46418204709560 is too low
-    // 46418204709560 is too low
-    // 92836409419120 is too low
-    // 185672818838240 is ?
 }
 
 #[derive(Debug, Eq, PartialEq, Clone, Copy)]
@@ -42,7 +36,7 @@ enum Condition {
 }
 
 impl Condition {
-    fn check(self, x: i64) -> bool {
+    const fn check(self, x: i64) -> bool {
         match self {
             Self::Empty => true,
             Self::Larger(y) => x > y,
@@ -76,7 +70,7 @@ impl Instruction {
 
     fn apply(&self, acc: i64) -> i64 {
         match self {
-            Self::Add(y, cond) =>  {
+            Self::Add(y, cond) => {
                 if cond.check(acc) {
                     acc + y
                 } else {
@@ -93,52 +87,12 @@ impl Instruction {
         }
     }
 
-    fn apply_inverse(self, out: i64) -> Vec<i64> {
-        let mut output = Vec::new();
-
-        let (changed_in, condition) = match self {
-            Self::Add(y, cond) => {
-                (out - y, cond)
-            }
-            Self::Subtract(y, cond) => {
-                (y - out, cond)
-            }
-        };
-
-        match condition {
-            Condition::Larger(y) =>  {
-                if y < changed_in {
-                    output.push(changed_in);
-                }
-                if out <= y { // Output could have changed constant
-                    output.push(out);
-                }
-            }
-            Condition::Smaller(y) => {
-                if y > changed_in {
-                    output.push(changed_in);
-                }
-                if out >= y { // Output could have changed constant
-                    output.push(out);
-                }
-            }
-            Condition::Empty => {
-                output.push(changed_in);
-            }
-        };
-        output
-    }
-
     fn apply_inverse_range(self, range: (i64, i64)) -> Vec<(i64, i64)> {
         let mut output = Vec::new();
         // First calculate range ignoreing any condition
         let (range_c, condition) = match self {
-            Self::Add(y, cond) => {
-                ((range.0 - y, range.1 - y), cond)
-            }
-            Self::Subtract(y, cond) => {
-                ((y - range.1, y - range.0), cond)
-            }
+            Self::Add(y, cond) => ((range.0 - y, range.1 - y), cond),
+            Self::Subtract(y, cond) => ((y - range.1, y - range.0), cond),
         };
         if condition == Condition::Empty {
             output.push(range_c);
@@ -147,60 +101,72 @@ impl Instruction {
         let range_from_change = match condition {
             // Remove portion of range that is equal or smaller than y
             Condition::Larger(y) => {
-                if y < range_c.0 { // All of range is valid
+                if y < range_c.0 {
+                    // All of range is valid
                     Some(range_c)
-                } else if y >= range_c.1 { // All of the range is invalid, since none of it would match the condition
+                } else if y >= range_c.1 {
+                    // All of the range is invalid, since none of it would match the condition
                     None
                 } else {
                     Some((y + 1, range_c.1)) // Remove bottom of range
                 }
             }
             Condition::Smaller(y) => {
-                if y > range_c.1 { // All of range is valid
+                if y > range_c.1 {
+                    // All of range is valid
                     Some(range_c)
-                } else if y <= range_c.1 { // All of the range is invalid, since none of it would match the condition
+                } else if y <= range_c.0 {
+                    // All of the range is invalid, since none of it would match the condition
                     None
                 } else {
-                    Some((range_c.0, y-1)) // Remove top of range, including y
+                    Some((range_c.0, y - 1)) // Remove top of range, including y
                 }
             }
-            Condition::Empty => {panic!();}
+            Condition::Empty => {
+                panic!();
+            }
         };
         if let Some(r) = range_from_change {
-            output.push(r)
+            output.push(r);
         }
-
 
         let range_from_const = match condition {
             // Remove portion of range that is larger than y, since this would have changed
             Condition::Larger(y) => {
-                if y >= range.1 { // All of range would stay constant
+                if y >= range.1 {
+                    // All of range would stay constant
                     Some(range)
-                } else if y < range.0 { // All of the range would match condition
+                } else if y < range.0 {
+                    // All of the range would match condition
                     None
                 } else {
                     Some((range.0, y)) // Remove top of range, starting from y + 1
                 }
             }
             Condition::Smaller(y) => {
-                if y <= range.0 { // All of range would stay constant
+                if y <= range.0 {
+                    // All of range would stay constant
                     Some(range)
-                } else if y > range.1 { // All of the range would match condition
+                } else if y > range.1 {
+                    // All of the range would match condition
                     None
                 } else {
                     Some((y, range.1)) // Remove bottom of range, up to y - 1
                 }
             }
-            Condition::Empty => {panic!();}
+            Condition::Empty => {
+                panic!();
+            }
         };
         if let Some(r) = range_from_const {
-            output.push(r)
+            output.push(r);
         }
-        if output.len() >1 {
+        if output.len() > 1 {
             output.sort_by_key(|r| r.0); // sort by the star
             let first = output[0];
             let second = output[1];
-            if second.0 <= first.1 + 1 { // Ranges touch
+            if second.0 <= first.1 + 1 {
+                // Ranges touch
                 //println!("Overlap");
                 // For example (0, 5) and (6,10)
                 // Or (0, 5) and (0,10)
@@ -213,20 +179,17 @@ impl Instruction {
     }
 }
 
-// For example 
+// For example
 // acc = acc + 10 if acc < 20
 //
 
 fn read_contents(cont: &str) -> (i64, i64) {
-    let instructions = cont
-        .lines()
-        .map(Instruction::new)
-        .collect::<Vec<_>>();
+    let instructions = cont.lines().map(Instruction::new).collect::<Vec<_>>();
 
     let part1 = get_part1(&instructions);
     let inst_rev = instructions.iter().rev().copied().collect::<Vec<_>>();
-    let part2 = get_part2(&inst_rev[..70]);
     let part2 = get_rec(&inst_rev, (2026, 2026));
+    //let part2 = get_part2(&inst_rev);
     (part1, part2)
 }
 
@@ -238,40 +201,14 @@ fn get_part1(instructions: &[Instruction]) -> i64 {
     x
 }
 
-fn get_part2_tmp(instructions: &[Instruction]) -> i64 {
-    let mut output = BTreeSet::new();
-    output.insert(2026);
-    let mut j = 0;
-    for inst in instructions.iter() {
-        j += 1;
-        let mut new_output = BTreeSet::new();
-        for o in output {
-            for x in inst.apply_inverse(o) {
-                new_output.insert(x);
-            }
-        }
-        output = new_output;
-        println!("{}/{} Current count: {}", j, instructions.len(), output.len());
-    }
-    output.len() as i64
-}
-
-fn range_len(range: (i64, i64)) -> i64 {
-    range.1 - range.0 + 1
-}
-
+#[allow(dead_code)]
 fn get_part2(instructions: &[Instruction]) -> i64 {
-    let mut ranges = Vec::new();
-    ranges.push((2026, 2026));
-    let mut j = 0;
-    for inst in instructions.iter() {
-        j += 1;
+    // Original method. Slightly slower than recursive method, but provides the correct result
+    let mut ranges = vec![(2026, 2026)];
+    for inst in instructions {
         let mut new_ranges = Vec::new();
         for r in ranges {
             for x in inst.apply_inverse_range(r) {
-                if range_len(r) > range_len(x) {
-                    println!("Range got shorter from {r:?} to {x:?} in instruction {inst:?}"); 
-                }
                 new_ranges.push(x);
             }
         }
@@ -279,7 +216,7 @@ fn get_part2(instructions: &[Instruction]) -> i64 {
 
         ranges = Vec::new();
         let mut prev: Option<(i64, i64)> = None;
-        for r in new_ranges{
+        for r in new_ranges {
             if let Some(p) = prev {
                 if r.0 <= p.1 + 1 {
                     //println!("Combine {p:?} and {r:?} to {:?}", (p.0, r.1));
@@ -293,24 +230,27 @@ fn get_part2(instructions: &[Instruction]) -> i64 {
             }
         }
         ranges.push(prev.unwrap());
-        let numbers = ranges.iter().map(|(a,b)| b - a + 1).sum::<i64>();
-        println!("{}/{} Current count: {:} with {:} numbers", j, instructions.len(), ranges.len(), numbers);
     }
+    let numbers = ranges.iter().map(|(a, b)| b - a + 1).sum::<i64>();
+    println!(
+        "Current count: {} ranges with {} total numbers",
+        ranges.len(),
+        numbers
+    );
     //dbg!(&ranges);
-    ranges.iter().map(|(a,b)| b - a + 1).sum()
+    numbers
 }
 
 fn get_rec(instructions: &[Instruction], range_in: (i64, i64)) -> i64 {
+    // Recursive method, slightly faster than the original method
+    // (40ms vs. 160ms for the actual input)
     if instructions.is_empty() {
         return range_in.1 - range_in.0 + 1;
     }
-    let mut out = 0; 
+    let mut out = 0;
     let ranges = instructions[0].apply_inverse_range(range_in);
     for range in ranges {
-        out += get_rec(&instructions[1..], range)
-    }
-    if instructions.len() > 100 {
-        println!("{}: out: {out}", instructions.len());
+        out += get_rec(&instructions[1..], range);
     }
     out
 }
@@ -351,33 +291,49 @@ acc = acc + -1 if acc < 2384
 acc = 4769 - acc if acc < 2385
 acc = acc + -359";
 
-        let instructions = a
-            .lines()
-            .map(Instruction::new)
-            .collect::<Vec<_>>();
+        let instructions = a.lines().map(Instruction::new).collect::<Vec<_>>();
 
-        let inst_add = Instruction::new("acc = acc + -359");
-
-        let inst_sub = Instruction::new("acc = 3937 - acc");
-
-        assert_eq!(inst_add.apply_inverse(1000), vec![1359]);
-        assert_eq!(inst_sub.apply_inverse(1000), vec![2937]);
-        assert_eq!(inst_add.apply_inverse(2026), vec![2385]);
         let inst2 = Instruction::new("acc = 4769 - acc if acc < 2385");
 
-        assert_eq!(inst2.apply_inverse(2385), vec![2384, 2385]);
-        assert_eq!(inst2.apply_inverse_range((2385_i64, 2385_i64)), vec![(2384, 2385)]);
+        assert_eq!(
+            inst2.apply_inverse_range((2385_i64, 2385_i64)),
+            vec![(2384, 2385)]
+        );
 
         let inst_rev = instructions.iter().rev().copied().collect::<Vec<_>>();
 
         assert_eq!(get_part2(&inst_rev), 40);
 
-        assert_eq!(get_part2(&inst_rev[..3]), get_rec(&inst_rev[..3], (2026, 2026)));
-
-
-        let int = Instruction::new("acc = acc + 4008 if acc > 13775");
-        //assert!(int.apply_inverse_range([-9326, 56209]), 
-
+        assert_eq!(
+            get_part2(&inst_rev[..3]),
+            get_rec(&inst_rev[..3], (2026, 2026))
+        );
         assert_eq!(read_contents(&a).1, 40);
+    }
+
+    #[test]
+    fn input() {
+        let inst = Instruction::new("acc = acc + 4008 if acc > 13775");
+
+        assert_eq!(inst.apply(-9326), -9326);
+        assert_eq!(inst.apply(13775), 13775);
+
+        assert_eq!(inst.apply(52201), 56209);
+        assert_eq!(inst.apply(13776), 17784);
+
+        let inst2 = Instruction::new("acc = acc + -3786 if acc < 13658");
+
+        assert_eq!(inst2.apply(-5540), -9326);
+        assert_eq!(inst2.apply(13657), 9871);
+        assert_eq!(inst2.apply(13658), 13658);
+        assert_eq!(inst2.apply(52201), 52201);
+
+        // To get a result in range -9326 - 52201
+        // The input should be in range -5540, 52201
+
+        assert_eq!(
+            inst2.apply_inverse_range((-9326, 52201)),
+            vec![(-5540, 52201)]
+        );
     }
 }
