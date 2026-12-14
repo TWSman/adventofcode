@@ -7,7 +7,7 @@ use std::fmt::Display;
 use std::ops::{Add, Mul, Sub, Div};
 use strum_macros::EnumIter; // 0.17.1
 //
-#[derive(Debug, Clone, Copy, Eq, PartialEq, EnumIter, FromPrimitive, Hash)]
+#[derive(Debug, Clone, Copy, Eq, PartialEq, EnumIter, FromPrimitive, Hash, Ord, PartialOrd)]
 pub enum Dir {
     N,
     E,
