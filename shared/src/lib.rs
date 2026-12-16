@@ -543,6 +543,93 @@ impl Ord for Vec4D {
     }
 }
 
+// Struct to keep track of a fraction n / b
+#[derive(Debug, Eq, PartialEq, Clone, Copy)]
+pub struct Frac {
+    pub n: i64,
+    pub d: i64,
+}
+
+impl fmt::Display for Frac {
+    fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
+        if self.d == 1 {
+            write!(f, "{}", self.n)
+        } else {
+            write!(f, "({} / {})", self.n, self.d)
+        }
+    }
+}
+
+impl Add<i64> for Frac {
+    type Output = Frac;
+    fn add(self, rhs: i64) -> Self::Output {
+        let n = self.n + rhs * self.d;
+        let d = self.d;
+        let div = if n % d == 0 { d } else { 1 };
+        Frac {n: n / div, d: d / div}
+    }
+}
+
+impl Add<Frac> for Frac {
+    type Output = Frac;
+    fn add(self, rhs: Frac) -> Self::Output {
+        let n = self.n * rhs.d + rhs.n * self.d;
+        let d = self.d * rhs.d;
+        let div = if n % d == 0 { d } else { 1 };
+        Frac {n: n / div, d: d / div}
+    }
+}
+
+impl Sub<i64> for Frac {
+    type Output = Frac;
+    fn sub(self, rhs: i64) -> Self::Output {
+        let n = self.n - rhs * self.d;
+        let d = self.d;
+        let div = if n % d == 0 { d } else { 1 };
+        Frac {n: n / div, d: d / div}
+    }
+}
+
+impl Mul<i64> for Frac {
+    type Output = Frac;
+    fn mul(self, rhs: i64) -> Self::Output {
+        let n = self.n * rhs;
+        let d = self.d;
+        let div = if n % d == 0 { d } else { 1 };
+        Frac {n: n / div, d: d / div}
+    }
+}
+
+impl Mul<Frac> for Frac {
+    type Output = Frac;
+    fn mul(self, rhs: Frac) -> Self::Output {
+        let n = self.n * rhs.n;
+        let d = self.d * rhs.d;
+        let div = if n % d == 0 { d } else { 1 };
+        Frac {n: n / div, d: d / div}
+    }
+}
+
+impl Div<i64> for Frac {
+    type Output = Frac;
+    fn div(self, rhs: i64) -> Self::Output {
+        let n = self.n;
+        let d = self.d * rhs;
+        let div = if n % d == 0 { d } else { 1 };
+        Frac {n: n / div, d: d / div}
+    }
+}
+
+impl Div<Frac> for Frac {
+    type Output = Frac;
+    fn div(self, rhs: Frac) -> Self::Output {
+        let n = self.n * rhs.d;
+        let d = self.d * rhs.n;
+        let div = if n % d == 0 { d } else {1};
+        Frac {n: n / div, d: d / div}
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -636,5 +723,22 @@ mod tests {
         assert_eq!(a.manhattan(&c), 10);
 
         assert_eq!(a.dot(&b), 800);
+    }
+
+    #[test]
+    fn frac() {
+        let a = Frac{n: 5, d: 3};
+        assert_eq!(a * 3, Frac{n: 5, d:1});
+
+        assert_eq!(a / 3, Frac{n: 5, d:9});
+        assert_eq!(a + 5, Frac{n: 20, d:3});
+
+        let b = Frac{n: 3, d: 5};
+        assert_eq!(a * b, Frac{n: 1, d:1});
+        assert_eq!(a / b, Frac{n: 25, d:9});
+
+        // 5/3 + 3/5 should be 25/15 + 9/15 = 34/15
+        assert_eq!(a+b, Frac{n: 34, d: 15});
+
     }
 }
