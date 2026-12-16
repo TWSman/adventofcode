@@ -2,6 +2,7 @@ use clap::Parser;
 use shared::Vec2D;
 use std::collections::BTreeMap;
 use std::collections::BTreeSet;
+use std::collections::VecDeque;
 use std::fs;
 use std::time::Instant;
 
@@ -29,47 +30,43 @@ fn read_contents(cont: &str) -> ((i64, i64), (i64, i64)) {
     let mut connections = cont.lines().map(Conn::new).collect::<Vec<(String, Conn)>>();
     println!("Originally: {} connections", connections.len());
     let mut inverted = Vec::new();
+
+    // For each A = B + v connection add the inverted
+    // B = A + (-v)
+    // This helps finding duplicates since sometimes the same connection is defined both inverted
+    // and with another name
     for (n, c) in &connections {
-        if let Conn::Diff(v,a) = c {
+        if let Conn::Diff(v, a) = c {
             let v2 = *v * -1;
             inverted.push((a.clone(), Conn::Diff(v2, n.clone())));
         }
     }
-    println!("{} inverted connections", inverted.len());
+    //println!("{} inverted connections", inverted.len());
     connections.extend(inverted);
 
-    let new_connections = filter_connections(&connections);
-    println!("After filtering: {} connections", new_connections.len());
-
-    let new_connections = filter_connections(&new_connections);
-    println!(
-        "After second filtering: {} connections",
-        new_connections.len()
-    );
-
-    let mut new_connections = filter_connections(&new_connections);
-    println!(
-        "After third filtering: {} connections",
-        new_connections.len()
-    );
+    for _ in 0..3 {
+        // Look for nodes which appear under multiple names. Relabel all of these nods
+        // Three iterations seems to be enough to catch all of them
+        // Not actually necessary for the final solve but reduces the number of steps needed
+        connections = rename_connections(&connections);
+    }
+    println!("After filtering: {} connections", connections.len());
 
     let mut extended = Vec::new();
-    for (ln, c) in &new_connections {
+    // Add the inversion of Between connections
+    // This ensures that every node has a Z = ...
+    // connection
+    for (ln, c) in &connections {
         if let Conn::Between(a, b) = c {
             extended.push((a.clone(), Conn::Extended(ln.clone(), b.clone())));
             extended.push((b.clone(), Conn::Extended(ln.clone(), a.clone())));
         }
     }
 
-    println!("{} extended connections", &extended.len());
-    new_connections.extend(extended);
+    println!("{} extended connections", extended.len());
+    connections.extend(extended);
 
-    //new_connections.retain(|(name, c)| c.is_ordered(name));
-    //println!("After filtering filtering: {} connections", new_connections.len());
-
-    let mut solver = Solver::new(&new_connections);
-    //let part1 = (0,0);
-    //let part2 = (0,0);
+    let mut solver = Solver::new(&connections);
     let part1 = get_part1(&mut solver);
     let part2 = get_part2(&mut solver);
     (part1, part2)
@@ -100,6 +97,16 @@ impl Conn {
         (name.to_string(), conn)
     }
 
+    fn as_eq(&self) -> String {
+        match self {
+            Conn::Coord(x) => format!("= {x}"),
+            Conn::Diff(v, s) => format!("= {s} + {v}"),
+            Conn::Between(a, b) => format!("= 0.5 * ({a} + {b})"),
+            Conn::Extended(a, b) => format!("= (2 * {a} - {b})"),
+        }
+    }
+
+    #[allow(dead_code)]
     fn is_ordered(&self, name: &str) -> bool {
         // Name should be the last one alphabetically
         match self {
@@ -117,10 +124,17 @@ struct Solver {
     conns: BTreeMap<String, Vec<Conn>>,
 }
 
-fn filter_connections(connections: &Vec<(String, Conn)>) -> Vec<(String, Conn)> {
+fn rename_connections(connections: &Vec<(String, Conn)>) -> Vec<(String, Conn)> {
     let mut new_connections: Vec<(String, Conn)> = Vec::new();
+    // First find any nodes that have identical defitions
     let renames = find_renames(connections);
     let mut rename_map = BTreeMap::new();
+
+    // Since 'renames' is a binary tree, the elements should in alphabetical order
+    // Alternate names should also be in alphabetical order
+    //
+    // Thus by getting the last element, we will rename each node to have the name that
+    // is last in alphabetical order
     for (name, alts) in &renames {
         let last = alts.iter().last().unwrap();
         if last > name {
@@ -128,8 +142,11 @@ fn filter_connections(connections: &Vec<(String, Conn)>) -> Vec<(String, Conn)> 
         }
     }
     dbg!(&rename_map);
+    // Then go through all connections and rename nodes that are duplicates
     for (name, connection) in connections {
-        let new_name = rename_map.get(name).map_or_else(|| name.clone(), std::clone::Clone::clone);
+        let new_name = rename_map
+            .get(name)
+            .map_or_else(|| name.clone(), std::clone::Clone::clone);
         let new_conn = match connection {
             Conn::Diff(v, a) if rename_map.contains_key(&a) => {
                 Conn::Diff(*v, rename_map.get(&a).unwrap().clone())
@@ -144,11 +161,13 @@ fn filter_connections(connections: &Vec<(String, Conn)>) -> Vec<(String, Conn)> 
                 }
             }
             Conn::Extended(_, _) => {
-                todo!()
+                panic!("No extended connections should exist at this point")
             }
             _ => connection.clone(),
         };
         let mut found = false;
+        // Check if the connection with renamed nodes is identical to another connection already in
+        // the list. If it is do not add this
         for (name2, conn2) in &new_connections {
             if *name2 == new_name && *conn2 == new_conn {
                 found = true;
@@ -163,6 +182,7 @@ fn filter_connections(connections: &Vec<(String, Conn)>) -> Vec<(String, Conn)> 
 }
 
 fn find_renames(connections: &Vec<(String, Conn)>) -> BTreeMap<String, BTreeSet<String>> {
+    // Look for nodes that have identical definitions.
     let mut all_connections: BTreeMap<Conn, Vec<String>> = BTreeMap::new();
     let mut renames: BTreeMap<String, BTreeSet<String>> = BTreeMap::new();
     for (name1, c1) in connections {
@@ -189,66 +209,34 @@ fn find_renames(connections: &Vec<(String, Conn)>) -> BTreeMap<String, BTreeSet<
                         if a == c {
                             //println!("{b} and {d} are the same");
                             //dbg!(&name1, c1, name2, c2);
-                            renames
-                                .entry(b.clone())
-                                .or_default()
-                                .insert(d.clone());
-                            renames
-                                .entry(d.clone())
-                                .or_default()
-                                .insert(b.clone());
+                            renames.entry(b.clone()).or_default().insert(d.clone());
+                            renames.entry(d.clone()).or_default().insert(b.clone());
                         }
                         if a == d {
                             //println!("{b} and {c} are the same");
                             //dbg!(&name1, c1, name2, c2);
-                            renames
-                                .entry(b.clone())
-                                .or_default()
-                                .insert(c.clone());
-                            renames
-                                .entry(c.clone())
-                                .or_default()
-                                .insert(b.clone());
+                            renames.entry(b.clone()).or_default().insert(c.clone());
+                            renames.entry(c.clone()).or_default().insert(b.clone());
                         }
                         if b == c {
                             //println!("{a} and {d} are the same");
-                            renames
-                                .entry(a.clone())
-                                .or_default()
-                                .insert(d.clone());
-                            renames
-                                .entry(d.clone())
-                                .or_default()
-                                .insert(a.clone());
+                            renames.entry(a.clone()).or_default().insert(d.clone());
+                            renames.entry(d.clone()).or_default().insert(a.clone());
                             //dbg!(&name1, c1, name2, c2);
                         }
                         if b == d {
                             //println!("{a} and {c} are the same");
-                            renames
-                                .entry(a.clone())
-                                .or_default()
-                                .insert(c.clone());
-                            renames
-                                .entry(c.clone())
-                                .or_default()
-                                .insert(a.clone());
+                            renames.entry(a.clone()).or_default().insert(c.clone());
+                            renames.entry(c.clone()).or_default().insert(a.clone());
                             //dbg!(&name1, c1, name2, c2);
                         }
                         //println!();
                     }
-                    (Conn::Diff(v_a, a), Conn::Diff(v_b, b)) => {
-                        if v_a == v_b {
-                            //println!("{a} and {b} are the same");
-                            //dbg!(&name1, a, v_a, name2, b, v_b);
-                            renames
-                                .entry(a.clone())
-                                .or_default()
-                                .insert(b.clone());
-                            renames
-                                .entry(b.clone())
-                                .or_default()
-                                .insert(a.clone());
-                        }
+                    (Conn::Diff(v_a, a), Conn::Diff(v_b, b)) if v_a == v_b => {
+                        //println!("{a} and {b} are the same");
+                        //dbg!(&name1, a, v_a, name2, b, v_b);
+                        renames.entry(a.clone()).or_default().insert(b.clone());
+                        renames.entry(b.clone()).or_default().insert(a.clone());
                     }
                     _ => {}
                 }
@@ -304,7 +292,7 @@ impl Solver {
                 Conn::Coord(v) => {
                     grid.insert(ln.clone(), *v);
                 }
-                Conn::Between(_, _) | Conn::Extended(_,_) => {
+                Conn::Between(_, _) | Conn::Extended(_, _) => {
                     conns.entry(ln.clone()).or_default().push(c.clone());
                 }
                 Conn::Diff(_v, _a) => {
@@ -315,99 +303,228 @@ impl Solver {
             }
         }
 
-        Self {
-            grid,
-            conns,
-        }
+        Self { grid, conns }
     }
 
-    fn fill_grid(&mut self) {
+    fn fill_unknowns(&mut self) {
         println!("Fill Grid");
-        let mut j = 0;
-        let mut final_round = false;
 
         loop {
             let mut found = 0;
-            j += 1;
-            dbg!(&j);
-            let mut missing = 0;
             for (name, conns) in &self.conns {
                 if self.grid.contains_key(name) {
                     continue;
                 }
-                let db = final_round
-                    && (name == "DPKR"
-                        || name == "X"
-                        || name == "QM"
-                        || name == "CP"
-                        || name == "MFPM"
-                        || name == "BHD");
-                missing += 1;
-                if db {
-                    println!();
-                    println!();
-                    println!("Missing {name}");
-                }
                 for c in conns {
-                    if db {
-                        dbg!(&c);
-                    }
                     match c {
                         Conn::Coord(_) => panic!(),
                         Conn::Diff(v, a) => match self.grid.get(a) {
-                            None => {},
+                            None => {}
                             Some(v_a) => {
                                 self.grid.insert(name.clone(), *v + *v_a);
-                                println!("Found {name} through diff with {a}");
+                                //println!("Found {name} through diff with {a}");
                                 found += 1;
                                 break;
                             }
                         },
-                        Conn::Between(a, b) => match (self.grid.get(a), self.grid.get(b)) {
-                            (Some(v_a), Some(v_b)) => {
-                                self.grid.insert(name.clone(), *v_a + *v_b);
-                                println!("Found {name} through Between {a} and {b}");
+                        Conn::Between(a, b) => {
+                            if let (Some(v_a), Some(v_b)) = (self.grid.get(a), self.grid.get(b)) {
+                                self.grid.insert(name.clone(), (*v_a + *v_b) / 2);
+                                //println!("Found {name} through Between {a} and {b}");
                                 found += 1;
                                 break;
                             }
-                            x => {
-                                if final_round && (x.0.is_some() || x.1.is_some()) {
-                                    //dbg!(&x);
-                                }
-                            }
-                        },
-                        Conn::Extended(a, b) => match (self.grid.get(a), self.grid.get(b)) {
-                            (Some(v_a), Some(v_b)) => {
+                        }
+                        Conn::Extended(a, b) => {
+                            if let (Some(v_a), Some(v_b)) = (self.grid.get(a), self.grid.get(b)) {
                                 self.grid.insert(name.clone(), *v_a * 2 - *v_b);
-                                println!("Found {name} through Extended from {a} to {b}");
+                                //println!("Found {name} through Extended from {a} to {b}");
                                 found += 1;
                                 break;
                             }
-                            x => {
-                                if final_round && (x.0.is_some() || x.1.is_some()) {
-                                    //dbg!(&x);
-                                }
-                            }
-                        },
+                        }
                     }
                 }
             }
-            println!(
-                "{missing} were missing, found {found}, grid has {} points",
-                self.grid.len()
-            );
-
             if found == 0 {
-                if final_round {
-                    break;
-                }
-                final_round = true;
+                break;
             }
         }
     }
 
+    fn find_algebraic(&self, start: &str) -> Vec2D {
+        let mut paths = VecDeque::new();
+        paths.push_back((start, 0));
+        let mut equations = Vec::new();
+        let mut visited: BTreeSet<String> = BTreeSet::new();
+        visited.insert(start.to_string());
+        loop {
+            if paths.is_empty() {
+                break;
+            }
+            let (name, depth) = paths.pop_front().unwrap();
+            if let Some(v) = self.grid.get(name) {
+                equations.push((name, Conn::Coord(*v), depth));
+                continue;
+            }
+            let conns = self.conns.get(name).unwrap();
+            if conns.len() == 1 && name != "X" {
+                println!("{name} is a dead end");
+            }
+            //println!("{name} has {} connections" , conns.len());
+            for c in conns {
+                match c {
+                    Conn::Diff(_v, s) => {
+                        if visited.contains(s) {
+                            continue;
+                        }
+                    }
+                    Conn::Extended(a, b) => {
+                        if visited.contains(a) && visited.contains(b) {
+                            continue;
+                        }
+                    }
+                    Conn::Between(a, b) => {
+                        if visited.contains(a) && visited.contains(b) {
+                            continue;
+                        }
+                    }
+                    _ => {
+                        panic!("Should not happen")
+                    }
+                };
+                equations.push((name, c.clone(), depth));
+                //println!("   {name} {}", c.as_eq());
+                match c {
+                    Conn::Extended(a, b) => {
+                        if !visited.contains(a) {
+                            visited.insert(a.to_string());
+                            paths.push_back((a, depth + 1));
+                        }
+                        if !visited.contains(b) {
+                            visited.insert(b.to_string());
+                            paths.push_back((b, depth + 1));
+                        }
+                    }
+                    Conn::Between(a, b) => {
+                        if !visited.contains(a) {
+                            visited.insert(a.to_string());
+                            paths.push_back((a, depth + 1));
+                        }
+                        if !visited.contains(b) {
+                            visited.insert(b.to_string());
+                            paths.push_back((b, depth + 1));
+                        }
+                    }
+                    Conn::Diff(_v, s) => {
+                        visited.insert(s.to_string());
+                        paths.push_back((s, depth + 1));
+                    }
+                    _ => {}
+                }
+            }
+        }
+
+        // Keep track of the multiplier for each term
+        let mut eq: BTreeMap<&str, i64> = BTreeMap::new();
+
+        // Start from the Equation multi * 'start' = multi * 'start' + m
+        // multi should be chosen large enough such that at no point in the logic factors would get
+        // below 1
+        let multi = 2048;
+        eq.insert(start, multi);
+        let mut m = Vec2D { x: 0, y: 0 };
+        for (name, c, depth) in equations.iter() {
+            let f = *eq.get(name).unwrap();
+            match c {
+                Conn::Coord(v) => m = m + *v * f,
+                Conn::Diff(v, s) => {
+                    m = m + *v * f;
+                    *eq.entry(s).or_default() += f;
+                }
+                Conn::Between(a, b) => {
+                    if f == 1 {
+                        panic!();
+                    } else {
+                        *eq.entry(a).or_default() += f / 2;
+                        *eq.entry(b).or_default() += f / 2;
+                    }
+                }
+                Conn::Extended(a, b) => {
+                    *eq.entry(a).or_default() += f * 2;
+                    *eq.entry(b).or_default() -= f;
+                }
+            }
+            eq.remove(name);
+            println!("{depth}: {} {}", name, c.as_eq());
+            print!("   =");
+            print_eq(&eq, m, multi);
+        }
+        print_eq(&eq, m, multi);
+        m / multi
+    }
+
+    fn remove_dead_ends(&mut self) {
+        loop {
+            let mut dead_ends = BTreeSet::new();
+            for (name, conns) in &self.conns {
+                if self.grid.contains_key(name) {
+                    continue;
+                }
+                if name == "X" {
+                    continue;
+                }
+                if name == "SHOVEL" {
+                    continue;
+                }
+                if conns.len() == 1 {
+                    if name == "X" {
+                        println!("{name} is a dead end");
+                        println!("    {:?}", conns[0]);
+                    }
+                    dead_ends.insert(name);
+                }
+            }
+            println!("Found {} dead ends", dead_ends.len());
+            if dead_ends.is_empty() {
+                break;
+            }
+            let mut new_conns = BTreeMap::new();
+            for (name, conns) in &self.conns {
+                if dead_ends.contains(&name) {
+                    continue;
+                }
+                let mut new_c = Vec::new();
+                for c in conns {
+                    match c {
+                        Conn::Coord(_) => {
+                            todo!()
+                        }
+                        Conn::Diff(v, s) if dead_ends.contains(&s) => continue,
+                        Conn::Between(a, b) if dead_ends.contains(&a) || dead_ends.contains(&b) => {
+                            continue;
+                        }
+                        Conn::Extended(a, b)
+                            if dead_ends.contains(&a) || dead_ends.contains(&b) =>
+                        {
+                            continue;
+                        }
+                        _ => {}
+                    }
+                    new_c.push(c.clone());
+                }
+                new_conns.insert(name.to_string(), new_c);
+            }
+            self.conns = new_conns;
+        }
+    }
+
+    #[allow(dead_code)]
     fn get_coord(&mut self, ln: &str) -> Option<Vec2D> {
-        //println!("Get {ln}");
+        // Simpler algorithm.
+        // Recursively traverse through the tree, until all branches reach nodes that have defined
+        // locations
+        // Works for part1 and the example
         if let Some(v) = self.grid.get(ln) {
             return Some(*v);
         }
@@ -434,91 +551,38 @@ impl Solver {
 }
 
 fn get_part1(grid: &mut Solver) -> (i64, i64) {
-    let v = grid.get_coord("SHOVEL").unwrap();
+    let v = grid.find_algebraic("SHOVEL");
+    //let v = grid.get_coord("SHOVEL").unwrap();
     (v.x, v.y)
 }
 
-fn search_path(grid: &Solver) {
-    let mut path = Vec::new();
-    path.push(("X".to_string(), vec![]));
-    let mut seen = BTreeSet::new();
-    seen.insert("X".to_string());
-
-    loop {
-        if path.is_empty() {
-            break;
-        }
-        let (p, v) = path.pop().unwrap();
-        if grid.grid.contains_key(&p) {
+fn print_eq(eq: &BTreeMap<&str, i64>, m: Vec2D, multi: i64) {
+    // print!("{multi} * {start} = ");
+    print!("{multi} * {}", m / multi);
+    for (s, f) in eq.iter() {
+        if *f == 0 {
             continue;
-        }
-        let mut new_v = v.clone();
-        new_v.push(p.clone());
-        seen.insert(p.clone());
-        let mut found = false;
-        for c in grid.conns.get(&p).unwrap_or(&Vec::new()) {
-            match c {
-                Conn::Diff(v, s) => {
-                    println!("{p} is {v:?} from {s}");
-                    if let Some(v) = grid.grid.get(s) {
-                        println!("    {s} is at {v}");
-                    }
-                    if !new_v.contains(s) && !seen.contains(s) {
-                        path.push((s.clone(), new_v.clone()));
-                        found = true;
-                    }
-                }
-                Conn::Between(a, b) => {
-                    println!("{p} is between {a} and {b}");
-                    if !new_v.contains(a) && !seen.contains(a) {
-                        path.push((a.clone(), new_v.clone()));
-                        found = true;
-                    }
-
-                    if !new_v.contains(b) && !seen.contains(b) {
-                        path.push((b.clone(), new_v.clone()));
-                        found = true;
-                    }
-                    if let Some(v) = grid.grid.get(a) {
-                        println!("    {a} is at {v}");
-                    }
-                    if let Some(v) = grid.grid.get(b) {
-                        println!("    {b} is at {v}");
-                    }
-                }
-
-                Conn::Extended(a, b) => {
-                    println!("{p} extends from {a} to {b} ({a} is between {p} and {b})");
-                    if !new_v.contains(a) && !seen.contains(a) {
-                        path.push((a.clone(), new_v.clone()));
-                        found = true;
-                    }
-                    if !new_v.contains(b) && !seen.contains(b) {
-                        path.push((b.clone(), new_v.clone()));
-                        found = true;
-                    }
-                    if let Some(v) = grid.grid.get(a) {
-                        println!("    {a} is at {v}");
-                    }
-                    if let Some(v) = grid.grid.get(b) {
-                        println!("    {b} is at {v}");
-                    }
-                }
-                Conn::Coord(_) => {},
-            }
-        }
-        if !found {
-            println!("Path ended:\n{new_v:?}");
-            break;
+        } else if *f > 0 {
+            print!(" + {f} * {s}");
+        } else {
+            print!(" - {} * {s}", -f);
         }
     }
+    println!();
 }
 
-fn get_part2(grid: &mut Solver) -> (i64, i64) {
-    grid.fill_grid();
-    dbg!(&grid.conns.get("X"));
+fn get_part2(solver: &mut Solver) -> (i64, i64) {
+    // First fill any unknowns that can be directly deduced from known nodes
+    // Not actually necessary for the final solve
+    // But does mean that less steps are required
+    solver.fill_unknowns();
 
-    grid.get_coord("X").map_or((0,0), |v| (v.x, v.y))
+    // Then remove any connections that lead to dead ends.
+    // I.e. to undefined nodes that have only one connection
+    // This is necessary for the final solve
+    solver.remove_dead_ends();
+    let v = solver.find_algebraic("X");
+    (v.x, v.y)
 }
 
 #[cfg(test)]
@@ -534,17 +598,18 @@ E is at 10379,13888
 G is +0,-0 from H
 SHOVEL is between F and C
 F is at 9960,13817
+F is -5,+5 from X
 D is between E and B";
         let connections = a.lines().map(Conn::new).collect::<Vec<(String, Conn)>>();
         println!("{} connection", connections.len());
-        let mut grid = Grid::new(&connections);
+        let mut solver = Solver::new(&connections);
 
-        assert_eq!(grid.get_coord("A"), Some(Vec2D { x: 10606, y: 13707 }));
-        assert_eq!(grid.get_coord("B"), Some(Vec2D { x: 10623, y: 13546 }));
-        assert_eq!(grid.get_coord("C"), Some(Vec2D { x: 10410, y: 13777 }));
-        assert_eq!(grid.get_coord("E"), Some(Vec2D { x: 10379, y: 13888 }));
-        assert_eq!(grid.get_coord("D"), Some(Vec2D { x: 10501, y: 13717 }));
-        assert_eq!(grid.get_coord("F"), Some(Vec2D { x: 9960, y: 13817 }));
+        assert_eq!(solver.get_coord("A"), Some(Vec2D { x: 10606, y: 13707 }));
+        assert_eq!(solver.get_coord("B"), Some(Vec2D { x: 10623, y: 13546 }));
+        assert_eq!(solver.get_coord("C"), Some(Vec2D { x: 10410, y: 13777 }));
+        assert_eq!(solver.get_coord("E"), Some(Vec2D { x: 10379, y: 13888 }));
+        assert_eq!(solver.get_coord("D"), Some(Vec2D { x: 10501, y: 13717 }));
+        assert_eq!(solver.get_coord("F"), Some(Vec2D { x: 9960, y: 13817 }));
 
         assert_eq!(read_contents(&a).0, (10185, 13797));
     }
@@ -558,8 +623,27 @@ E is at 10379,13888
 G is +0,-0 from H
 SHOVEL is between F and C
 F is at 9960,13817
-F is -5,+5 FROM X
+F is -5,+5 from X
 D is between E and B";
         assert_eq!(read_contents(&a).1, (9965, 13812));
     }
 }
+
+// SHOVEL = 0.5  * (F + C)
+// 32 * SHOVEL = 16 * F + 16 * C
+// 1. F = 9960, 13817
+// 1. C = D + (-91, 60)
+//
+// => 32 * SHOVEL = 16 * (9960, 13817) + 16 * D + 16 * (-91, 60)
+// 2. D = 0.5 * (E + B
+//
+// => 32 * SHOVEL =
+//
+//
+
+// MGHTV = NKKKRJ + 182
+// MGHTV = 0.5 * (16726 + PJTNTT)
+// MGHTV = (2 * WBSVVC - 17020)
+//
+// WMPGV: (17498, 16726)
+// KR: (18229, 17020)
