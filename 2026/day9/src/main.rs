@@ -6,9 +6,6 @@ use std::collections::BTreeSet;
 use std::fs;
 use std::time::Instant;
 use strum::IntoEnumIterator;
-use priority_queue::PriorityQueue;
-use std::cmp::Reverse;
-use std::collections::VecDeque;
 
 #[derive(Parser, Debug)]
 #[command(author, version, about, long_about = None)]
@@ -34,15 +31,12 @@ fn main() {
 
 fn read_contents(cont: &str) -> (i64, i64) {
     let mut grid = Grid::new(cont);
-    grid.print_grid(None);
+    grid.print_grid(None, 0, None);
     grid.fill_forced();
+    grid.print_grid(None, 40, None);
     let part1 = grid.get_score();
     let options = grid.fill_complete();
-    grid.print_grid(None);
-    if !options.is_empty() {
-        //grid.path_search(&options);
-        grid.fill_rest(&options);
-    }
+    grid.print_grid(None, 0, Some(&options));
     let part2 = grid.get_score();
     (part1, part2)
 }
@@ -170,13 +164,22 @@ impl Grid {
             .sum()
     }
 
-    fn print_grid(&self, hl: Option<Vec2D>) {
+    fn print_grid(&self, hl: Option<Vec2D>, max_width: i64, options: Option<&BTreeMap<Vec2D, BTreeSet<Object>>>) {
         let min_x = self.min_v.x;
-        let max_x = self.max_v.x;
+        let max_x = if max_width > 0 {
+            min_x + max_width
+        } else {
+            self.max_v.x
+        };
         let min_y = self.min_v.y;
-        let max_y = self.max_v.y;
+        let max_y = if max_width > 0 {
+            min_y + max_width
+        } else {
+            self.max_v.y
+        };
 
         for y in (min_y..=max_y).rev() {
+            print!("y: {y:04} ");
             for x in min_x..=max_x {
                 let v = Vec2D { x, y };
                 match self.grid.get(&v) {
@@ -187,7 +190,12 @@ impl Grid {
                         print!("{}", '.'.to_string().red().on_green());
                     }
                     Some(Object::Empty) => {
-                        print!("{}", '.'.to_string().red().on_black());
+                        if let  Some(o) = options {
+                            let count = o.get(&v).unwrap().len();
+                            print!("{}", count.to_string().red().on_black());
+                        } else {
+                            print!("{}", '.'.to_string().red().on_black());
+                        }
                     }
                     Some(c) if Some(v) == hl => {
                         print!("{}", c.to_char().to_string().black().on_green());
@@ -286,241 +294,6 @@ impl Grid {
         //self.print_grid(None);
     }
 
-    #[allow(dead_code)]
-    fn fill_complete_alt(&mut self) {
-        let mut options = self.find_options(None);
-        loop {
-            let mut changed = None;
-            //let mut options = self.find_options();
-            for (v, opts) in options.iter_mut() {
-                let cands = opts.clone();
-                for cand in cands {
-                    //println!("Test {cand:?} for {v}:");
-                    let mut test = self.clone();
-                    test.grid.insert(*v, cand);
-                    _ = test.fill_forced();
-                    //test.print_grid(Some(*v));
-                    match test.check_circuit(Some(*v)) {
-                        CircuitState::Wrong => {
-                            println!("Wrong option");
-                            opts.remove(&cand);
-                        }
-                        CircuitState::Complete => {
-                            println!("Found valid circuit");
-                            self.grid = test.grid;
-                            //self.grid.insert(*v, *opts.first().unwrap());
-                            //_ = self.fill_forced();
-                            self.print_grid(Some(*v));
-                            return;
-                        }
-                        _ => {}
-                    }
-                }
-                if opts.len() == 1 {
-                    //println!("Only one option left for {v}: {:?}", opts.first().unwrap());
-                    changed = Some((*v, *opts.first().unwrap()));
-                    break;
-                }
-            }
-            if let Some((new_loc, new_obj)) = changed {
-                options.remove(&new_loc);
-                self.grid.insert(new_loc, new_obj);
-                let mut new_objects = self.fill_forced();
-                //self.print_grid(Some(new_loc));
-                new_objects.push((new_loc, new_obj));
-                for (v, opt) in new_objects {
-                    options.remove(&v);
-                    // Check northward connection
-                    if opt == Object::Vertical || opt == Object::CornerNe || opt == Object::CornerNw
-                    {
-                        if let Some(opts2) = options.get_mut(&(v + Dir::N.get_dir_true_vec())) {
-                            opts2.remove(&Object::Horizontal);
-                            opts2.remove(&Object::CornerNe);
-                            opts2.remove(&Object::CornerNw);
-                        }
-                    } else {
-                        if let Some(opts2) = options.get_mut(&(v + Dir::N.get_dir_true_vec())) {
-                            opts2.remove(&Object::Vertical);
-                            opts2.remove(&Object::CornerSe);
-                            opts2.remove(&Object::CornerSw);
-                        }
-                    }
-
-                    if opt == Object::Vertical || opt == Object::CornerSe || opt == Object::CornerSw
-                    {
-                        if let Some(opts2) = options.get_mut(&(v + Dir::S.get_dir_true_vec())) {
-                            opts2.remove(&Object::Horizontal);
-                            opts2.remove(&Object::CornerSe);
-                            opts2.remove(&Object::CornerSw);
-                        }
-                    } else {
-                        // Otherwise there is no southward connection
-                        if let Some(opts2) = options.get_mut(&(v + Dir::S.get_dir_true_vec())) {
-                            opts2.remove(&Object::Vertical);
-                            opts2.remove(&Object::CornerNe);
-                            opts2.remove(&Object::CornerNw);
-                        }
-                    }
-
-                    if opt == Object::Horizontal || opt == Object::CornerSe || opt == Object::CornerNe
-                    {
-                        if let Some(opts2) = options.get_mut(&(v + Dir::E.get_dir_true_vec())) {
-                            opts2.remove(&Object::Vertical);
-                            opts2.remove(&Object::CornerSe);
-                            opts2.remove(&Object::CornerNe);
-                        }
-                    } else {
-                        // Otherwise there is no eastward connection
-                        if let Some(opts2) = options.get_mut(&(v + Dir::E.get_dir_true_vec())) {
-                            opts2.remove(&Object::Horizontal);
-                            opts2.remove(&Object::CornerSw);
-                            opts2.remove(&Object::CornerNw);
-                        }
-                    }
-
-                    if opt == Object::Horizontal || opt == Object::CornerSw || opt == Object::CornerNw
-                    {
-                        if let Some(opts2) = options.get_mut(&(v + Dir::W.get_dir_true_vec())) {
-                            opts2.remove(&Object::Vertical);
-                            opts2.remove(&Object::CornerSw);
-                            opts2.remove(&Object::CornerNw);
-                        }
-                    } else {
-                        // Otherwise there is no westward connection
-                        if let Some(opts2) = options.get_mut(&(v + Dir::W.get_dir_true_vec())) {
-                            opts2.remove(&Object::Horizontal);
-                            opts2.remove(&Object::CornerSe);
-                            opts2.remove(&Object::CornerNe);
-                        }
-                    }
-                }
-                let c = self
-                    .grid
-                    .iter()
-                    .filter(|(_v, o)| **o == Object::Empty)
-                    .count();
-                println!("    {c} empty positions left");
-            } else {
-                dbg!(&options);
-                self.print_grid(None);
-                break;
-            }
-        }
-    }
-
-    fn path_search(&mut self, options: &BTreeMap<Vec2D, BTreeSet<Object>>) {
-        // Path search method for 
-        let c = self.grid.iter().filter(|(_v, o)| **o != Object::Obstruction).count();
-        //let options = self.find_options(None);
-        println!("Path search: {c} non obstructed positions");
-        let mut queue = PriorityQueue::new();
-        let loc = State::new();
-        queue.push((loc, Object::CornerSe, BTreeMap::new()), Reverse(0));
-        let mut best = 0;
-        loop {
-            if queue.is_empty() {
-                println!("Empty queue");
-                return;
-            }
-            let ((loc, prev_obj, mut history), _prio) = queue.pop().unwrap();
-            if history.contains_key(&loc.loc) {
-                if history.len() > best {
-                    best = history.len();
-                    println!("Found loop: {} / {}", history.len(), c);
-                }
-                if history.len() == c {
-                    println!("Complete loop");
-                    for (v, obj) in history.iter() {
-                        self.grid.insert(*v, *obj);
-                    }
-                    return;
-                }
-                continue;
-            }
-            history.insert(loc.loc, prev_obj);
-            let mut new_loc = loc.clone();
-            new_loc.loc = loc.loc + loc.dir.get_dir_true_vec();
-            let opt = self.grid.get(&new_loc.loc);
-            let new_dir = match (loc.dir, opt) {
-                (_, Some(Object::Vertical)) | (_, Some(Object::Horizontal)) => {Some(loc.dir)}
-                (Dir::N, Some(Object::CornerSw)) => {
-                    Some(Dir::W)
-                }
-                (Dir::N, Some(Object::CornerSe)) => {
-                    Some(Dir::E)
-                }
-                (Dir::S, Some(Object::CornerNw)) => {
-                    Some(Dir::W)
-                }
-                (Dir::S, Some(Object::CornerNe)) => {
-                    Some(Dir::E)
-                }
-
-                (Dir::W, Some(Object::CornerNe)) => {
-                    Some(Dir::N)
-                }
-                (Dir::W, Some(Object::CornerSe)) => {
-                    Some(Dir::S)
-                }
-
-                (Dir::E, Some(Object::CornerNw)) => {
-                    Some(Dir::N)
-                }
-                (Dir::E, Some(Object::CornerSw)) => {
-                    Some(Dir::S)
-                }
-                (_x, _y) => {
-                    //println!("{x:?}, {y:?} for {new_loc:?}");
-                    None
-                }
-            };
-            if let Some(d) = new_dir {
-                new_loc.dir = d;
-                queue.push((new_loc, *opt.unwrap(), history.clone()), Reverse(history.len()));
-                continue;
-            }
-            for opt in options.get(&new_loc.loc).unwrap() {
-                let new_dir = match (loc.dir, opt) {
-                    (Dir::N, Object::Vertical) => {loc.dir},
-                    (Dir::S, Object::Vertical) => {loc.dir},
-                    (Dir::E, Object::Horizontal) => {loc.dir},
-                    (Dir::W, Object::Horizontal) => {loc.dir},
-                    (Dir::N, Object::CornerSw) => {
-                        Dir::W
-                    }
-                    (Dir::N, Object::CornerSe) => {
-                        Dir::E
-                    }
-                    (Dir::S, Object::CornerNw) => {
-                        Dir::W
-                    }
-                    (Dir::S, Object::CornerNe) => {
-                        Dir::E
-                    }
-
-                    (Dir::W, Object::CornerNe) => {
-                        Dir::N
-                    }
-                    (Dir::W, Object::CornerSe) => {
-                        Dir::S
-                    }
-
-                    (Dir::E, Object::CornerNw) => {
-                        Dir::N
-                    }
-                    (Dir::E, Object::CornerSw) => {
-                        Dir::S
-                    }
-                    (_x, _y) => {
-                        //println!("{x:?}, {y:?} for {new_loc:?}");
-                        continue;
-                    }
-                };
-                new_loc.dir = new_dir;
-                queue.push((new_loc.clone(), *opt, history.clone()), Reverse(history.len()));
-            }
-        }
-    }
 
     fn fill_complete(&mut self) -> BTreeMap<Vec2D, BTreeSet<Object>> {
         // Look through options for each location. 
@@ -530,40 +303,48 @@ impl Grid {
         loop {
             let mut changes = 0;
             for (v,opts) in options.iter_mut() {
+                let debug = false;
                 let cands = opts.clone();
                 for cand in cands {
-                    //println!("Test {cand:?} for {v}:");
                     let mut test = self.clone();
                     test.grid.insert(*v, cand);
                     test.fill_forced();
                     //test.print_grid(Some(*v));
-                    match test.check_circuit(Some(*v)) {
+                    match test.check_circuit(Some(*v), debug) {
                         CircuitState::Wrong => {
-                            println!("Wrong option");
+                            if debug {
+                                println!("Wrong option");
+                            }
                             opts.remove(&cand);
                         }
                         CircuitState::Complete => {
                             println!("Found valid circuit");
                             self.grid.insert(*v, *opts.first().unwrap());
                             self.fill_forced();
-                            self.print_grid(Some(*v));
+                            //self.print_grid(Some(*v), 0, None);
                             return BTreeMap::new();
                         }
+                        _ if debug => {
+                            println!("Incomplete circuit");
+                        },
                         _ => {},
                     }
                 }
+                if debug {
+                    dbg!(&v);
+                    dbg!(&opts);
+                }
                 if opts.len() == 1 {
-                    println!("Only one option left for {v}: {:?}", opts.first().unwrap());
+                    if debug {
+                        println!("Only one option left for {v}: {:?}", opts.first().unwrap());
+                    }
                     self.grid.insert(*v, *opts.first().unwrap());
                     self.fill_forced();
-                    let c = self.grid.iter().filter(|(_v, o)| **o == Object::Empty).count();
-                    println!("   {c} empty positions left");
-                    //self.print_grid(Some(*v));
+                    //let c = self.grid.iter().filter(|(_v, o)| **o == Object::Empty).count();
+                    //println!("   {c} empty positions left");
                     changes += 1;
-                    //break;
                 }
             }
-            //dbg!(&options);
             if changes == 0 {
                 println!("No changes made");
                 break;
@@ -572,14 +353,15 @@ impl Grid {
             if options.is_empty() {
                 panic!("Something went wrong");
             }
-            while solid.len() > 0 {
+            while !solid.is_empty() {
                 for (v, s) in &solid {
-                    println!("   Also found {s:?} for {v}");
+                    //println!("   Also found {s:?} for {v}");
                     let c = self.grid.iter().filter(|(_v, o)| **o == Object::Empty).count();
                     println!("   {c} empty positions left");
                     self.grid.insert(*v, *s);
                 }
                 self.fill_forced();
+                // Update options will return an empty set if any location has no remaining options
                 (options, solid) = self.update_options(&options);
                 if options.is_empty() {
                     panic!("Something went wrong");
@@ -589,80 +371,12 @@ impl Grid {
             println!("   with {opt_count} total options");
             //dbg!(&options);
         }
-        return options;
+        options
     }
 
-    fn fill_rest(&mut self, options: &BTreeMap<Vec2D, BTreeSet<Object>>) {
-        let mut paths = VecDeque::new();
-        for (v, opts) in options.iter().take(10) {
-            for o in opts {
-                paths.push_back(vec![(*v,*o)])
-            }
-        }
-        loop {
-            if paths.is_empty() {
-                break;
-            }
-            let path = paths.pop_front().unwrap();
-            let mut test = self.clone();
-            for (v,o) in path.iter() {
-                test.grid.insert(*v,*o);
-            }
-            println!("Testing {path:?}");
-            test.fill_forced();
-            match test.check_circuit(Some(path.first().unwrap().0)) {
-                CircuitState::Wrong => {
-                    println!("Wrong option");
-                    continue;
-                }
-                CircuitState::Complete => {
-                    println!("Found valid circuit");
-                    self.grid = test.grid;
-                    return;
-                }
-                _ => {},
-            }
-            let (mut new_opts, mut solid) = test.update_options(&options);
-            if new_opts.is_empty() && solid.is_empty() {
-                continue;
-            }
 
-            while solid.len() > 0 {
-                for (v, s) in &solid {
-                    //println!("   Also found {s:?} for {v}");
-                    //let c = self.grid.iter().filter(|(_v, o)| **o == Object::Empty).count();
-                    //println!("   {c} empty positions left");
-                    test.grid.insert(*v, *s);
-                }
-                test.fill_forced();
-                (new_opts, solid) = test.update_options(&options);
-            }
-            let c = test.grid.iter().filter(|(_v, o)| **o == Object::Empty).count();
-            if c == 0 {
-                println!("Found valid circuit");
-                self.grid = test.grid;
-                return;
-            }
-
-            for (v,opt) in new_opts.iter() {
-                for o in opt {
-                    let mut new_path = path.clone();
-                    new_path.push((*v, *o));
-                    paths.push_back(new_path);
-                }
-            }
-        }
-    }
-
-    fn check_circuit(&self, start: Option<Vec2D>) -> CircuitState {
+    fn check_circuit(&self, start: Option<Vec2D>, debug: bool) -> CircuitState {
         // Check that the circuit is complete
-        //let empty = self.grid.iter().filter(|(v, o)| **o == Object::Empty).count();
-        //if empty > 0 {
-        //    println!("{empty} empty positions");
-        //    return CircuitState::Incomplete;
-        //}
-
-        //self.print_grid(None);
         let c = self
             .grid
             .iter()
@@ -671,8 +385,23 @@ impl Grid {
         //println!("{c} circuit positions");
         let mut loc = State::new();
         if let Some(l) = start {
+            // By default start east, since that is an allowed direction from (0,0) which is
+            // guaranteed to be a SE corner
+            // For other locations east is not necessarily allowd
             loc.loc = l;
+            let start_dir = match self.grid.get(&l) {
+                None => panic!(),
+                Some(Object::CornerSw) => Dir::W,
+                Some(Object::CornerNw) => Dir::W,
+                Some(Object::CornerSe) => Dir::E,
+                Some(Object::CornerNe) => Dir::E,
+                Some(Object::Horizontal) => Dir::E,
+                Some(Object::Vertical) => Dir::N,
+                _ => panic!(),
+            };
+            loc.dir = start_dir;
         }
+
         let mut visited: BTreeSet<Vec2D> = BTreeSet::new();
         loop {
             if visited.contains(&loc.loc) {
@@ -710,7 +439,12 @@ impl Grid {
                 (Dir::E, Some(Object::CornerSw)) => {
                     loc.dir = Dir::S;
                 }
-                (_x, _y) => return CircuitState::Incomplete,
+                (d, o) => {
+                    if debug {
+                        println!("Reached {loc:?} from {d} but there is {o:?}");
+                    }
+                    return CircuitState::Incomplete;
+                }
             }
         }
 
@@ -730,7 +464,7 @@ impl Grid {
         let valid_west = Object::valid_from(Dir::W);
         for (v, opts) in options.iter() {
             let mut opts_out = BTreeSet::new();
-            if *self.grid.get(&v).unwrap() != Object::Empty {
+            if *self.grid.get(v).unwrap() != Object::Empty {
                 continue;
             }
 
@@ -748,11 +482,15 @@ impl Grid {
                 match o {
                     Object::Vertical => {
                         if *obj_north.unwrap() != Object::Empty {
-                            if !valid_north.contains(&obj_north.unwrap()) {
+                            if !valid_north.contains(obj_north.unwrap()) {
                                 continue;
                             }
                         } else if options.get(&v_north).unwrap().intersection(&valid_north).count() == 0 {
                             continue;
+                        }
+                        match obj_east {
+                            Some(Object::Horizontal) | Some(Object::CornerSw) | Some(Object::CornerNw) => continue,
+                            _ => {},
                         }
                         if *obj_south.unwrap() != Object::Empty {
                             if !valid_south.contains(obj_south.unwrap()) {
@@ -761,14 +499,22 @@ impl Grid {
                         } else if options.get(&v_south).unwrap().intersection(&valid_south).count() == 0 {
                             continue;
                         }
+                        match obj_west {
+                            Some(Object::Horizontal) | Some(Object::CornerSe) | Some(Object::CornerNe) => continue,
+                            _ => {},
+                        }
                     }
                     Object::Horizontal => {
                         if *obj_west.unwrap() != Object::Empty {
-                            if !valid_west.contains(&obj_west.unwrap()) {
+                            if !valid_west.contains(obj_west.unwrap()) {
                                 continue;
                             }
                         } else if options.get(&v_west).unwrap().intersection(&valid_west).count() == 0 {
                             continue;
+                        }
+                        match obj_north {
+                            Some(Object::Vertical) | Some(Object::CornerSe) | Some(Object::CornerSw) => continue,
+                            _ => {},
                         }
                         if *obj_east.unwrap() != Object::Empty {
                             if !valid_east.contains(obj_east.unwrap()) {
@@ -776,6 +522,10 @@ impl Grid {
                             }
                         } else if options.get(&v_east).unwrap().intersection(&valid_east).count() == 0 {
                             continue;
+                        }
+                        match obj_south {
+                            Some(Object::Vertical) | Some(Object::CornerNe) | Some(Object::CornerNw) => continue,
+                            _ => {},
                         }
                     }
 
@@ -787,12 +537,20 @@ impl Grid {
                         } else if options.get(&v_north).unwrap().intersection(&valid_north).count() == 0 {
                             continue;
                         }
+                        match obj_south {
+                            Some(Object::Vertical) | Some(Object::CornerNe) | Some(Object::CornerNw) => continue,
+                            _ => {},
+                        }
                         if *obj_east.unwrap() != Object::Empty {
                             if !valid_east.contains(obj_east.unwrap()) {
                                 continue;
                             }
                         } else if options.get(&v_east).unwrap().intersection(&valid_east).count() == 0 {
                             continue;
+                        }
+                        match obj_west {
+                            Some(Object::Horizontal) | Some(Object::CornerSe) | Some(Object::CornerNe) => continue,
+                            _ => {},
                         }
                     }
                     Object::CornerSe => {
@@ -803,12 +561,20 @@ impl Grid {
                         } else if options.get(&v_south).unwrap().intersection(&valid_south).count() == 0 {
                             continue;
                         }
+                        match obj_north {
+                            Some(Object::Vertical) | Some(Object::CornerSe) | Some(Object::CornerSw) => continue,
+                            _ => {},
+                        }
                         if *obj_east.unwrap() != Object::Empty {
                             if !valid_east.contains(obj_east.unwrap()) {
                                 continue;
                             }
                         } else if options.get(&v_east).unwrap().intersection(&valid_east).count() == 0 {
                             continue;
+                        }
+                        match obj_west {
+                            Some(Object::Horizontal) | Some(Object::CornerSe) | Some(Object::CornerNe) => continue,
+                            _ => {},
                         }
                     }
                     Object::CornerNw => {
@@ -819,12 +585,20 @@ impl Grid {
                         } else if options.get(&v_north).unwrap().intersection(&valid_north).count() == 0 {
                             continue;
                         }
+                        match obj_south {
+                            Some(Object::Vertical) | Some(Object::CornerNe) | Some(Object::CornerNw) => continue,
+                            _ => {},
+                        }
                         if *obj_west.unwrap() != Object::Empty {
                             if !valid_west.contains(obj_west.unwrap()) {
                                 continue;
                             }
                         } else if options.get(&v_west).unwrap().intersection(&valid_west).count() == 0 {
                             continue;
+                        }
+                        match obj_east {
+                            Some(Object::Horizontal) | Some(Object::CornerNw) | Some(Object::CornerSw) => continue,
+                            _ => {},
                         }
                     }
                     Object::CornerSw => {
@@ -835,12 +609,20 @@ impl Grid {
                         } else if options.get(&v_south).unwrap().intersection(&valid_south).count() == 0 {
                             continue;
                         }
+                        match obj_north {
+                            Some(Object::Vertical) | Some(Object::CornerSe) | Some(Object::CornerSw) => continue,
+                            _ => {},
+                        }
                         if *obj_west.unwrap() != Object::Empty {
                             if !valid_west.contains(obj_west.unwrap()) {
                                 continue;
                             }
                         } else if options.get(&v_west).unwrap().intersection(&valid_west).count() == 0 {
                             continue;
+                        }
+                        match obj_east {
+                            Some(Object::Horizontal) | Some(Object::CornerNw) | Some(Object::CornerSw) => continue,
+                            _ => {},
                         }
                     }
                     _ => {continue;}
@@ -865,10 +647,8 @@ impl Grid {
         for x in self.min_v.x..=self.max_v.x {
             for y in self.min_v.y..=self.max_v.y {
                 let v = Vec2D { x, y };
-                if let Some(o) = options {
-                    if !o.contains_key(&v) {
-                        continue;
-                    }
+                if let Some(o) = options && !o.contains_key(&v) {
+                    continue;
                 }
                 if self.grid.get(&v) != Some(&Object::Empty) {
                     continue;
@@ -977,86 +757,6 @@ impl Grid {
     }
 }
 
-#[allow(dead_code)]
-fn filter_options(
-    options: &BTreeMap<Vec2D, BTreeSet<Object>>,
-) -> BTreeMap<Vec2D, BTreeSet<Object>> {
-    let mut output = options.clone();
-    loop {
-        let mut changes = false;
-        let mut new_options = BTreeMap::new();
-        for (v, opts) in output.iter() {
-            let mut new_opts = opts.clone();
-            for opt in opts {
-                if *opt == Object::Vertical || *opt == Object::CornerNe || *opt == Object::CornerNw
-                {
-                    // Check that the location above has a vertical connection down
-                    if let Some(opts2) = output.get(&(*v + Dir::N.get_dir_true_vec()))
-                        && !(opts2.contains(&Object::Vertical)
-                            || opts2.contains(&Object::CornerSe)
-                            || opts2.contains(&Object::CornerSw))
-                    {
-                        println!("Location north from {v} does not have a southward connection");
-                        new_opts.remove(opt);
-                        changes = true;
-                    }
-                }
-
-                if *opt == Object::Vertical || *opt == Object::CornerSe || *opt == Object::CornerSw
-                {
-                    // Check that the location South has a vertical connection down
-                    if let Some(opts2) = output.get(&(*v + Dir::S.get_dir_true_vec()))
-                        && !(opts2.contains(&Object::Vertical)
-                            || opts2.contains(&Object::CornerNe)
-                            || opts2.contains(&Object::CornerNw))
-                    {
-                        println!("Location south from {v} does not have a northward connection");
-                        new_opts.remove(opt);
-                        changes = true;
-                    }
-                }
-
-                if *opt == Object::Horizontal
-                    || *opt == Object::CornerSe
-                    || *opt == Object::CornerNe
-                {
-                    // Check that the location East has a westward connection
-                    if let Some(opts2) = output.get(&(*v + Dir::E.get_dir_true_vec()))
-                        && !(opts2.contains(&Object::Horizontal)
-                            || opts2.contains(&Object::CornerNw)
-                            || opts2.contains(&Object::CornerSw))
-                    {
-                        println!("Location east from {v} does not have a westward connection");
-                        new_opts.remove(opt);
-                        changes = true;
-                    }
-                }
-                if *opt == Object::Horizontal
-                    || *opt == Object::CornerSw
-                    || *opt == Object::CornerNw
-                {
-                    // Check that the location West has a eastward connection
-                    if let Some(opts2) = output.get(&(*v + Dir::W.get_dir_true_vec())) && !(opts2.contains(&Object::Horizontal)
-                            || opts2.contains(&Object::CornerNe)
-                            || opts2.contains(&Object::CornerSe))
-                    {
-                        println!("Location west from {v} does not have a eastward connection");
-                        new_opts.remove(opt);
-                        changes = true;
-                    }
-                }
-            }
-            new_options.insert(*v, new_opts);
-        }
-        output = new_options;
-
-        if !changes {
-            println!("No changes");
-            break;
-        }
-    }
-    output
-}
 
 #[derive(Debug, Clone, Eq, PartialEq, Hash)]
 struct State {
@@ -1114,7 +814,7 @@ FJ|L7|
 L-J#LJ";
         let grid = Grid::new(&filled_a);
 
-        assert_eq!(grid.check_circuit(None), CircuitState::Complete);
+        assert_eq!(grid.check_circuit(None, false), CircuitState::Complete);
 
         // This forms two loops
         let incomplete_a = "F-7#F7
@@ -1124,7 +824,7 @@ L--7L7
 F-7L7|
 L-J#LJ";
         let grid = Grid::new(&incomplete_a);
-        assert_eq!(grid.check_circuit(None), CircuitState::Wrong);
+        assert_eq!(grid.check_circuit(None), false, CircuitState::Wrong);
 
         assert_eq!(read_contents(&filled_a).1, 662985);
 
@@ -1135,7 +835,7 @@ L..7..
 ......
 ...#..";
         let grid = Grid::new(&a);
-        assert_eq!(grid.check_circuit(None), CircuitState::Incomplete);
+        assert_eq!(grid.check_circuit(None, false), CircuitState::Incomplete);
         assert_eq!(read_contents(&a).1, 662985);
 
         let c = "..........
